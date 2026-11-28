@@ -56,6 +56,114 @@ jobs:
           assert samples.shape == (16_000,)
           assert abs(float(samples[8_000]) - 0.125) < 0.001
           '@ | python -
+      - name: Check live preview and Chinese transcript cleanup
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          $OutputEncoding = [Text.Encoding]::UTF8
+          @'
+          import io
+          import os
+          from concurrent.futures import Future
+          from types import SimpleNamespace
+          from unittest.mock import Mock, patch
+
+          import numpy as np
+          from talk2coding import (
+              LivePreview, PreviewResult, SessionError, clean_transcript, decode_preview_audio,
+              join_preview_parts, punctuate_transcript, standard_transcription, transcribe_preview,
+          )
+
+          executor = Mock()
+          first, second, third = Future(), Future(), Future()
+          executor.submit.side_effect = [first, second, third]
+          preview = LivePreview(None, 100, executor)
+          pcm = bytearray(b"\x01\x02" * 200)
+          preview.update(pcm[:398])
+          assert executor.submit.call_count == 0
+          preview.update(pcm)
+          pcm.extend(bytes(200))
+          preview.update(pcm)
+          assert executor.submit.call_count == 1
+          first.set_result(PreviewResult("第一句。", "第二句。", 300))
+          with patch("talk2coding.sys.stdout", io.StringIO()):
+              preview.update(pcm)
+              assert executor.submit.call_args.args[2] == bytes(pcm[300:])
+              assert preview.last_text == "第一句。第二句。"
+              second.set_result(PreviewResult())
+              pcm.extend(bytes(200))
+              preview.update(pcm)
+              assert preview.last_text == "第一句。第二句。"
+              third.set_exception(SessionError("simulated preview failure"))
+              preview.update(pcm)
+              assert preview.failed and preview.last_text == "第一句。第二句。"
+
+          screen = io.StringIO()
+          preview = LivePreview(None, 100, executor)
+          text = "第一句。" + "需要在终端继续显示的转写。" * 12
+          with patch("talk2coding.sys.stdout", screen), patch.object(screen, "isatty", return_value=True):
+              with patch("talk2coding.shutil.get_terminal_size", return_value=os.terminal_size((24, 6))):
+                  preview.show(text)
+                  preview.show(text + "\n\t继续。")
+                  preview.finish()
+          rendered = screen.getvalue()
+          assert rendered.count("第一句") == 1 and "继续。" in rendered and "…" not in rendered
+          assert "\t" not in rendered
+
+          assert clean_transcript("嗯, 就是。呃。", complete=True) == ""
+          assert clean_transcript("可以。 在。PowerShell 里打开 app.py,不要改 Python 3.13。", complete=True) == (
+              "可以在PowerShell 里打开 app.py，不要改 Python 3.13。"
+          )
+          assert clean_transcript("能不能读取Teams？ 中的信息。", complete=True) == "能不能读取Teams中的信息？"
+          assert clean_transcript("能不能查看日志，", complete=True) == "能不能查看日志？"
+          assert clean_transcript("能不能运行取决于环境。", complete=True) == "能不能运行取决于环境。"
+          assert clean_transcript("把提示写成「好。 嗯。」", complete=True) == "把提示写成「好。 嗯。」。"
+          assert clean_transcript("这就是限制。不要。发送音频。", complete=True) == "这就是限制。不要发送音频。"
+          assert clean_transcript("請在，PowerShell 裏執行命令 Привет。", complete=True) == "请在PowerShell 里执行命令。"
+          assert clean_transcript("用Ｗｉｎｄｏｗｓ記錄 1,024 行，然後執行 app.py。", complete=True) == (
+              "用Windows记录 1,024 行，然后执行 app.py。"
+          )
+          assert clean_transcript("俄語 Привет，やあ，안녕하세요，然後回到後臺。", complete=True) == "俄语，然后回到后台。"
+          assert clean_transcript("Привет-мир！", complete=True) == ""
+          assert clean_transcript("請在「Hello, world」中輸入1,024。", complete=True) == "请在「Hello, world」中输入1,024。"
+          assert clean_transcript("把結果寫入，日誌，然後檢查輸出。", complete=True) == "把结果写入日志，然后检查输出。"
+          assert clean_transcript("然后在,PowerShell，检查输出。", complete=True) == "然后在PowerShell检查输出。"
+          assert clean_transcript("如果構建失敗，就保留日誌。", complete=True) == "如果构建失败，就保留日志。"
+          assert join_preview_parts(["请把结果写入", "日志", "然后检查输出"]) == "请把结果写入日志，然后检查输出"
+          assert join_preview_parts(["检查输出", "如果构建失败", "就保留日志"]) == "检查输出，如果构建失败，就保留日志"
+          words = [
+              SimpleNamespace(start=0.0, end=0.4, word="请把结果写入"),
+              SimpleNamespace(start=1.3, end=1.6, word="日志"),
+              SimpleNamespace(start=2.4, end=2.5, word="然"),
+              SimpleNamespace(start=2.5, end=2.8, word="后检查输出"),
+          ]
+          segment = SimpleNamespace(words=words, text="请把结果写入日志然后检查输出")
+          assert punctuate_transcript([segment]) == "请把结果写入日志，然后检查输出。"
+
+          model = Mock()
+          model.model.is_multilingual = True
+          model.transcribe.return_value = ([], None)
+          model.feature_extractor = Mock(return_value=np.zeros((4, 24), dtype=np.float32))
+          model.feature_extractor.n_samples = 300
+          model.feature_extractor.nb_max_frames = 300
+          model.feature_extractor.sampling_rate = 10
+          model.feature_extractor.hop_length = 1
+          model.model.generate.return_value = [SimpleNamespace(sequences_ids=[[1]])]
+          for detected, expected in (("ru", "zh"), ("zh", "zh"), ("en", "en")):
+              model.detect_language.return_value = (detected, 0.9, [])
+              standard_transcription(model, object())
+              assert model.transcribe.call_args.kwargs["language"] == expected
+              model.model.detect_language.return_value = [[(f"<|{detected}|>", 0.9)]]
+              with patch("faster_whisper.tokenizer.Tokenizer") as tokenizer:
+                  decode_preview_audio(model, np.zeros(20, dtype=np.float32))
+                  assert tokenizer.call_args.kwargs["language"] == expected
+
+          speech = [{"start": 0, "end": 20}, {"start": 27, "end": 40}]
+          with patch("faster_whisper.audio.decode_audio", return_value=np.zeros(40)):
+              with patch("faster_whisper.vad.get_speech_timestamps", return_value=speech):
+                  with patch("talk2coding.decode_preview_audio", side_effect=["把资料写入。", "把资料写入日志"]):
+                      assert transcribe_preview(model, bytes(80), 10) == PreviewResult(partial="把资料写入日志")
+          '@ | python -
       - name: Start CLI
         env:
           PYTHONIOENCODING: utf-8

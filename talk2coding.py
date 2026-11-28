@@ -12,6 +12,7 @@ import unicodedata
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,11 +29,34 @@ VK_RETURN = 0x0D
 VK_R = ord("R")
 POLL_SECONDS = 0.02
 MAX_RECORD_SECONDS = 120
-PREVIEW_INTERVAL_SECONDS = 2
-PREVIEW_WINDOW_SECONDS = 8
+PREVIEW_START_SECONDS = 2
+PREVIEW_INTERVAL_SECONDS = 1
 MAX_TRANSCRIPT_CHARS = 12_000
-WHISPER_STYLE_PROMPT = "普通话听写示例：请先说明目标，再补充细节。还有其他要求吗？"
-CHINESE_CHARACTER = re.compile(r"[\u3400-\u9fff]")
+CHINESE_CHARACTER = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
+QUOTED_TEXT = r'"[^"]*"|“[^”]*”|「[^」]*」|『[^』]*』|`[^`]*`'
+CLAUSE_BOUNDARY = re.compile(
+    QUOTED_TEXT + r"|"
+    r"(?P<mark>[，。！？；、]+|[,.!?;]+(?=\s|$)|[,!?;]+(?=[\u3400-\u9fff])|"
+    r"(?<=[\u3400-\u9fff])(?:\.(?=[\u3400-\u9fff])|,(?=[A-Za-z])))"
+)
+CHINESE_PUNCTUATION = str.maketrans(",.!?;", "，。！？；")
+FILLER_ONLY = re.compile(r"(?:[嗯呃唔啊]+|额|就是)")
+INCOMPLETE_CLAUSE = re.compile(
+    r"(?:如果|请问|可不可以|能不能|不可以|可以|不能|不要|请|把|在|用|给|从|能|不){1,3}"
+)
+LOCATION_CONTINUATION = re.compile(r"(?:里|里面|中|内)(?:的|打开|显示|获取|输入|读取|选择|运行)")
+COMMA_TRANSITIONS = (
+    "然后", "然後", "接着", "接著", "接下来", "接下來", "随后", "隨後", "最后", "最後", "另外", "同时", "同時",
+    "但是", "不过", "不過", "所以", "因此", "否则", "否則", "而是", "并且", "並且", "之后", "之後", "再",
+    "如果", "一旦", "只要",
+)
+COMMA_OPEN_PREFIX = r"(?:请|先|再|然后|并|不要|需要|可以|必须){0,3}"
+COMMA_OPEN_HEAD = re.compile(COMMA_OPEN_PREFIX + r"(?:在|从|用|通过|把|将|给|对|为|打开|运行|使用|调用)")
+COMMA_OPEN_OBJECT = re.compile(r"(?:把|将)[^，。！？；]+(?:写入|写到|保存到|复制到|移动到|设置为|替换为|改成|发送到)$")
+COMMA_OPEN_LOCATION = re.compile(
+    COMMA_OPEN_PREFIX + r"在\s*[A-Za-z][A-Za-z0-9_.-]*(?:\s+[A-Za-z0-9_.-]+)*"
+)
+QUESTION_STARTS = ("请问", "能不能", "可不可以", "能否", "有没有")
 UNFINISHED_CLAUSE = (
     "不", "不要", "不是", "不需要", "不必", "别", "不能", "不得", "禁止",
     "如果", "除非", "只要", "因为", "而是", "只", "仅", "必须", "可以", "需要", "至少", "最多", "不超过",
@@ -57,6 +81,13 @@ class DeepSeekConfig:
     api_key: str = field(repr=False)
     base_url: str
     model: str
+
+
+@dataclass(frozen=True)
+class PreviewResult:
+    settled: str = ""
+    partial: str = ""
+    consumed_bytes: int = 0
 
 
 class RecordingBuffer:
@@ -84,10 +115,14 @@ class LivePreview:
         self.rate = sample_rate
         self.executor = executor
         self.interval_bytes = PREVIEW_INTERVAL_SECONDS * sample_rate * 2
-        self.window_bytes = PREVIEW_WINDOW_SECONDS * sample_rate * 2
-        self.next_preview_at = self.interval_bytes
+        self.next_preview_at = PREVIEW_START_SECONDS * sample_rate * 2
+        self.consumed_bytes = 0
+        self.settled = []
         self.pending = None
         self.last_text = ""
+        self.preview_rows = 0
+        self.preview_size = None
+        self.scrolled_prefix = ""
         self.failed = False
 
     def update(self, pcm: bytearray) -> None:
@@ -97,22 +132,28 @@ class LivePreview:
             if not self.pending.done():
                 return
             try:
-                text = self.pending.result()
+                result = self.pending.result()
+                parts = [*self.settled, result.settled, result.partial]
+                text = clean_transcript(join_preview_parts(parts), complete=False)
             except SessionError:
-                self.finish()
+                self.pending = None
                 self.failed = True
+                if self.preview_rows:
+                    print()
+                    self.preview_rows = 0
                 print("实时预览暂停，松开后会转写整段。", flush=True)
                 return
             self.pending = None
-            if text != self.last_text:
-                show_preview(text)
+            if result.consumed_bytes:
+                self.consumed_bytes += result.consumed_bytes
+                self.settled.append(result.settled)
+            if (result.settled or result.partial) and text and text != self.last_text:
+                self.show(text)
                 self.last_text = text
 
         end = len(pcm)
-        if end >= self.next_preview_at:
-            start = max(0, end - self.window_bytes)
-            # Copy only the bounded window and pass its immutable snapshot to the worker.
-            snapshot = bytes(pcm[start:end])
+        if end >= self.next_preview_at and end > self.consumed_bytes:
+            snapshot = bytes(pcm[self.consumed_bytes:end])
             self.pending = self.executor.submit(transcribe_preview, self.model, snapshot, self.rate)
             self.next_preview_at = end + self.interval_bytes
 
@@ -120,9 +161,35 @@ class LivePreview:
         if self.pending is not None:
             self.pending.cancel()
             self.pending = None
-        if self.last_text:
-            show_preview("")
-            self.last_text = ""
+        if self.preview_rows:
+            self.show("")
+
+    def show(self, text: str) -> None:
+        text = " ".join(text.split())
+        if not sys.stdout.isatty():
+            if text:
+                print(f"实时转写：{text}", flush=True)
+            return
+
+        size = shutil.get_terminal_size()
+        if self.preview_rows and size != self.preview_size:
+            # Terminal reflow can move the old preview.
+            print()
+            self.preview_rows = 0
+            self.scrolled_prefix = ""
+
+        content = f"实时转写：{text}" if text else ""
+        if not content.startswith(self.scrolled_prefix):
+            self.scrolled_prefix = ""
+        rows = wrap_preview(content[len(self.scrolled_prefix):], max(2, size.columns - 1))
+        if self.preview_rows:
+            up = f"\x1b[{self.preview_rows - 1}A" if self.preview_rows > 1 else ""
+            print(f"\r{up}\x1b[J", end="")
+        print("\n".join(rows), end="", flush=True)
+        overflow = max(0, len(rows) - max(1, size.lines - 1))
+        self.scrolled_prefix += "".join(rows[:overflow])
+        self.preview_rows = len(rows) - overflow
+        self.preview_size = size
 
 
 def read_deepseek_config(path: Path) -> DeepSeekConfig:
@@ -243,6 +310,78 @@ def terminal_text(text: str) -> str:
     return "".join(char for char in text if char in "\n\t" or (ord(char) >= 32 and not 127 <= ord(char) <= 159))
 
 
+@cache
+def load_windows_icu():
+    try:
+        library = ctypes.CDLL("icu.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        int_pointer = ctypes.POINTER(ctypes.c_int32)
+        library.utrans_openU.argtypes = (
+            ctypes.c_wchar_p, ctypes.c_int32, ctypes.c_int, ctypes.c_wchar_p, ctypes.c_int32,
+            ctypes.c_void_p, int_pointer,
+        )
+        library.utrans_openU.restype = ctypes.c_void_p
+        library.utrans_transUChars.argtypes = (
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar), int_pointer,
+            ctypes.c_int32, ctypes.c_int32, int_pointer, int_pointer,
+        )
+        library.utrans_transUChars.restype = None
+        library.utrans_close.argtypes = (ctypes.c_void_p,)
+        library.utrans_close.restype = None
+    except (OSError, AttributeError):
+        raise SessionError("无法载入 Windows 的简体中文转换组件。") from None
+    return library
+
+
+def simplify_chinese(text: str) -> str:
+    library = load_windows_icu()
+    error = ctypes.c_int32()
+    handle = library.utrans_openU("[:Han:] Traditional-Simplified", -1, 0, None, 0, None, ctypes.byref(error))
+    if not handle:
+        raise SessionError("无法初始化简体中文转换组件。")
+
+    try:
+        input_length = len(text.encode("utf-16-le")) // 2
+        capacity = input_length + 1
+        for _ in range(2):
+            buffer = ctypes.create_unicode_buffer(text, capacity)
+            length = ctypes.c_int32(input_length)
+            limit = ctypes.c_int32(input_length)
+            error.value = 0
+            library.utrans_transUChars(
+                handle, buffer, ctypes.byref(length), capacity, 0, ctypes.byref(limit), ctypes.byref(error)
+            )
+            if error.value > 0 and length.value < capacity:
+                break
+            if error.value <= 0 and length.value < capacity:
+                return buffer.value
+            capacity = length.value + 1
+    finally:
+        library.utrans_close(handle)
+    raise SessionError("简体中文转换失败。")
+
+
+def normalize_transcript_language(text: str) -> str:
+    text = terminal_text(unicodedata.normalize("NFC", text))
+    result = []
+    contains_han = False
+    for char in text:
+        name = unicodedata.name(char, "")
+        if name.startswith(("CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-")):
+            contains_han = True
+            result.append(char)
+        elif name.startswith(("FULLWIDTH LATIN", "FULLWIDTH DIGIT")):
+            result.append(unicodedata.normalize("NFKC", char))
+        elif char.isascii() or name.startswith("LATIN ") or unicodedata.category(char)[0] in "NPSZ":
+            result.append(char)
+        elif result and not result[-1].isspace():
+            result.append(" ")
+
+    filtered = "".join(result).strip()
+    if not any(char.isalnum() for char in filtered):
+        return ""
+    return simplify_chinese(filtered) if contains_han else filtered
+
+
 def prepare_model(local_dir: Path | None = None):
     if local_dir is None:
         os.environ.setdefault("HF_XET_CACHE", str(MODEL_CACHE / "xet"))
@@ -315,27 +454,20 @@ def discard_console_input() -> None:
         pass
 
 
-def show_preview(text: str) -> None:
-    if not sys.stdout.isatty():
-        if text:
-            print(f"实时转写：{text}", flush=True)
-        return
-
-    prefix = "实时转写："
-    # Reserve cells for the double-width prefix, an ellipsis, and the right margin.
-    remaining = shutil.get_terminal_size().columns - 2 * len(prefix) - 2
-    kept = 0
-    for char in reversed(text):
-        cells = 2 if unicodedata.east_asian_width(char) in ("F", "W") else 1
-        if cells > remaining:
-            break
-        remaining -= cells
-        kept += 1
-    line = ""
-    if kept:
-        ellipsis = "…" if kept < len(text) else ""
-        line = prefix + ellipsis + text[-kept:]
-    print(f"\r\x1b[2K{line}", end="", flush=True)
+def wrap_preview(text: str, columns: int) -> list[str]:
+    rows = []
+    start = used = 0
+    for index, char in enumerate(text):
+        cells = 0 if unicodedata.combining(char) else 1
+        if unicodedata.east_asian_width(char) in ("F", "W"):
+            cells = 2
+        if used + cells > columns:
+            rows.append(text[start:index])
+            start, used = index, 0
+        used += cells
+    if text:
+        rows.append(text[start:])
+    return rows
 
 
 def pcm_to_wav(pcm: bytes | bytearray, rate: int) -> io.BytesIO:
@@ -393,17 +525,68 @@ def record_segment(device: dict, hotkey: int, preview: LivePreview | None = None
     return pcm_to_wav(buffer.pcm, rate)
 
 
-def transcribe_segment(model, audio: io.BytesIO, *, preview: bool = False) -> str:
+def standard_transcription(model, audio, **options):
+    language = "en"
+    if model.model.is_multilingual:
+        detected, _, _ = model.detect_language(audio=audio, vad_filter=True)
+        language = "en" if detected == "en" else "zh"
+    segments, _ = model.transcribe(audio, language=language, vad_filter=True, **options)
+    return segments
+
+
+def transcribe_segment(model, audio: io.BytesIO) -> str:
+    from faster_whisper.audio import decode_audio
+
     try:
-        options = {"beam_size": 1} if preview else {"word_timestamps": True}
-        segments, _ = model.transcribe(
-            audio, vad_filter=True, condition_on_previous_text=False, initial_prompt=WHISPER_STYLE_PROMPT, **options
-        )
-        if preview:
-            return terminal_text("".join(segment.text for segment in segments)).strip()
+        samples = decode_audio(audio, sampling_rate=model.feature_extractor.sampling_rate)
+        if not samples.size:
+            return ""
+        segments = standard_transcription(model, samples, condition_on_previous_text=False, word_timestamps=True)
         return punctuate_transcript(segments)
+    except SessionError:
+        raise
     except Exception as exc:
         raise SessionError(f"本段识别失败（{type(exc).__name__}），请重新录制。") from None
+
+
+def needs_phrase_continuation(text: str) -> bool:
+    return bool(
+        COMMA_OPEN_HEAD.fullmatch(text) or COMMA_OPEN_OBJECT.search(text) or COMMA_OPEN_LOCATION.fullmatch(text)
+    )
+
+
+def comma_interrupts_phrase(left: str, right: str) -> bool:
+    if right.startswith(COMMA_TRANSITIONS):
+        return False
+    if right.startswith("的") and not right.startswith(("的确", "的士")):
+        return True
+    return needs_phrase_continuation(left)
+
+
+def has_comma_transition(left: str, right: str) -> bool:
+    follows_condition = left.startswith(("如果", "若", "一旦", "只要")) and right.startswith(("就", "则"))
+    return (
+        bool(left) and left[-1].isalnum()
+        and CHINESE_CHARACTER.search(left) is not None
+        and not left.endswith(UNFINISHED_CLAUSE)
+        and not comma_interrupts_phrase(left, right)
+        and (right.startswith(COMMA_TRANSITIONS) or follows_condition)
+    )
+
+
+def join_preview_parts(parts: list[str]) -> str:
+    parts = [part.strip() for part in parts if part.strip()]
+    if not parts:
+        return ""
+    result = [parts[0]]
+    for previous, part in zip(parts, parts[1:]):
+        separator = " "
+        if has_comma_transition(previous, part):
+            separator = "，"
+        elif CHINESE_CHARACTER.fullmatch(previous[-1]) and CHINESE_CHARACTER.fullmatch(part[0]):
+            separator = ""
+        result.append(separator + part)
+    return "".join(result)
 
 
 def punctuate_transcript(segments) -> str:
@@ -415,39 +598,153 @@ def punctuate_transcript(segments) -> str:
             fragments.extend((word.start, word.end, word.word) for word in words)
         else:
             fragments.append((segment.start, segment.end, segment.text))
-    raw_text = terminal_text("".join(text for _, _, text in fragments)).strip()
+    raw_text = terminal_text("".join(text for _, _, text in fragments))
     if not CHINESE_CHARACTER.search(raw_text):
-        return raw_text
+        return clean_transcript(raw_text, complete=True)
 
+    quoted = tuple(re.finditer(QUOTED_TEXT, raw_text))
     result = []
     tail = ""
     previous_end = None
+    offset = 0
     for start, end, fragment in fragments:
         fragment = terminal_text(fragment)
+        next_offset = offset + len(fragment)
         word = fragment.strip()
         if (
-            previous_end is not None and start - previous_end >= 0.65 and tail and word
-            and tail[-1].isalnum() and word[0].isalnum()
-            and CHINESE_CHARACTER.search(tail[-1] + word[0])
-            and not tail.endswith(UNFINISHED_CLAUSE)
+            previous_end is not None and start - previous_end >= 0.65 and word
+            and has_comma_transition(tail, raw_text[offset:offset + 8].lstrip())
+            and not any(match.start() <= offset < match.end() for match in quoted)
         ):
             result.append("，")
             fragment = fragment.lstrip()
         result.append(fragment)
+        offset = next_offset
         if word:
-            tail = (tail + word)[-8:]
+            tail = (tail + word)[-48:]
             previous_end = end
 
-    text = "".join(result).strip()
-    if text.endswith(tuple("）】」』”")) or (text and text[-1].isalnum() and not tail.endswith(UNFINISHED_CLAUSE)):
-        text += "。"
-    return text
+    return clean_transcript("".join(result), complete=True)
 
 
-def transcribe_preview(model, pcm: bytes, rate: int) -> str:
-    with pcm_to_wav(pcm, rate) as audio:
-        text = transcribe_segment(model, audio, preview=True)
-    return " ".join(text.split())
+def clean_transcript(text: str, *, complete: bool) -> str:
+    text = normalize_transcript_language(text)
+    clauses = []
+    start = 0
+    for match in CLAUSE_BOUNDARY.finditer(text):
+        if mark := match["mark"]:
+            clauses.append((text[start:match.start()], mark))
+            start = match.end()
+    clauses.append((text[start:], ""))
+
+    cleaned: list[tuple[str, str]] = []
+    for body, mark in clauses:
+        body = re.sub(r"^[嗯呃唔]+[\s、]*", "", body.strip())
+        if not body or FILLER_ONLY.fullmatch(body):
+            continue
+        if CHINESE_CHARACTER.search(body):
+            mark = mark.translate(CHINESE_PUNCTUATION)
+        if mark and not mark.isascii():
+            mark = "？" if "？" in mark else mark[0]
+
+        if cleaned:
+            previous, previous_mark = cleaned[-1]
+            location = (
+                previous_mark in ("。", ".", "？", "?", "，", ",") and re.search(r"[A-Za-z0-9]$", previous)
+                and LOCATION_CONTINUATION.match(body)
+            )
+            interrupted = previous_mark in ("，", ",") and comma_interrupts_phrase(previous, body)
+            if location or interrupted or (
+                previous_mark in ("。", ".", "，", ",") and INCOMPLETE_CLAUSE.fullmatch(previous)
+            ):
+                body = previous + body
+                if location and previous_mark in ("？", "?"):
+                    mark = "？"
+                cleaned.pop()
+
+        cleaned.append((body, mark))
+
+    result = []
+    for index, (body, mark) in enumerate(cleaned):
+        final = complete and index == len(cleaned) - 1
+        if final and mark in ("，", "、", ","):
+            mark = ""
+        if (mark in ("。", ".") or (final and not mark)) and not INCOMPLETE_CLAUSE.fullmatch(body):
+            direct_question = (
+                body.startswith(QUESTION_STARTS) and not body.startswith("请问清楚")
+                and not re.search(r"取决于|要看|得看|由.+决定", body)
+            )
+            if body.endswith("吗") or direct_question:
+                mark = "？"
+            elif not mark and CHINESE_CHARACTER.search(body) and (
+                body.endswith(tuple("）】」』”")) or body[-1].isalnum()
+            ) and not body.endswith(UNFINISHED_CLAUSE):
+                mark = "。"
+        separator = "" if not result or result[-1][-1] in "，。！？；、" else " "
+        result.append(separator + body + mark)
+
+    return "".join(result).rstrip("，、,")
+
+
+def decode_preview_audio(model, audio) -> str:
+    from faster_whisper.audio import pad_or_trim
+    from faster_whisper.tokenizer import Tokenizer
+
+    extractor = model.feature_extractor
+    if audio.size > extractor.n_samples - extractor.sampling_rate:
+        segments = standard_transcription(model, audio, beam_size=1, temperature=0.0)
+        return "".join(segment.text for segment in segments).strip()
+
+    features = extractor(audio)
+    # Keep context for end-of-speech detection while avoiding the full 30-second encoder input.
+    frames_per_second = extractor.sampling_rate // extractor.hop_length
+    frames = max(8 * frames_per_second, (features.shape[-1] + frames_per_second + 1) // 2 * 2)
+    features = pad_or_trim(features, length=min(frames, extractor.nb_max_frames))
+    encoded = model.encode(features)
+    language = "en"
+    if model.model.is_multilingual and model.model.detect_language(encoded)[0][0][0] != "<|en|>":
+        language = "zh"
+    tokenizer = Tokenizer(model.hf_tokenizer, model.model.is_multilingual, task="transcribe", language=language)
+    prompt = model.get_prompt(tokenizer, [], without_timestamps=True)
+    result = model.model.generate(encoded, [prompt], beam_size=1, no_repeat_ngram_size=4)[0]
+    return tokenizer.decode(result.sequences_ids[0]).strip()
+
+
+def transcribe_preview(model, pcm: bytes, rate: int) -> PreviewResult:
+    from faster_whisper.audio import decode_audio
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    try:
+        sample_rate = model.feature_extractor.sampling_rate
+        with pcm_to_wav(pcm, rate) as wav:
+            audio = decode_audio(wav, sampling_rate=sample_rate)
+        options = VadOptions(min_silence_duration_ms=1000, speech_pad_ms=120)
+        speech = get_speech_timestamps(audio, options, sampling_rate=sample_rate)
+        if not speech:
+            return PreviewResult()
+
+        cutoff = len(audio) - sample_rate // 3
+        confirmed = [part for part in speech if part["end"] <= cutoff]
+        settled = ""
+        consumed = 0
+        if confirmed:
+            end = confirmed[-1]["end"]
+            settled = normalize_transcript_language(decode_preview_audio(model, audio[speech[0]["start"]:end]))
+            ending = settled.rstrip("，。！？、,.!? ")
+            if ending in COMMA_TRANSITIONS or needs_phrase_continuation(ending):
+                settled = ""
+            if settled:
+                consumed = min(len(pcm), end * rate // sample_rate * 2)
+
+        active = speech[len(confirmed):] if consumed else speech
+        partial = ""
+        if active:
+            start, end = active[0]["start"], active[-1]["end"]
+            if end - start >= sample_rate:
+                partial = decode_preview_audio(model, audio[start:end])
+        return PreviewResult(settled, partial, consumed)
+    except Exception as exc:
+        raise SessionError(f"实时转写失败（{type(exc).__name__}）。") from None
 
 
 def capture_text(model, device: dict, hotkey: int) -> str:
