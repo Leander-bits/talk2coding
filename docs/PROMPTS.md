@@ -1,10 +1,27 @@
-# 分步提示词
+# Step-by-Step Prompts
 
-按顺序发送前五步；已有项目可直接使用后面的迭代提示词。方括号内容在对话中替换，也可以直接补充自己的描述，不需要编辑 Markdown。每一步完成后检查结果，再继续。
+Send the first five prompts in order for a new project. For an existing project, go straight to the prompts for later work. Replace bracketed text in your message or add details in your own words. Check each result before moving on.
 
-AI 默认维护受影响的文档：项目目标 → `PROJECT.md`，命令与验证 → `DEVELOPMENT.md`，结构与决策 → `ARCHITECTURE.md`，复杂任务 → `docs/tasks/`。README 中英文只保留介绍、结构和必要链接，不需要每次改写所有文件。
+Send a prompt in either English or Chinese. Repository content is written in English regardless of the input language. The paired examples in this guide support both languages.
 
-## 第 1 步：明确需求，填写项目文档
+The AI maintains affected docs. Use `PROJECT.md` for goals, `DEVELOPMENT.md` for commands and verification, `ARCHITECTURE.md` for structure and decisions, and `docs/tasks/` for complex work. Keep the English README focused on the project, its layout, and essential links.
+
+## Step 1: Define requirements and fill in the project docs
+
+### English
+
+```text
+Read AGENTS.md, docs/PROJECT.md, and docs/DEVELOPMENT.md, then inspect the repository.
+I want to build [describe the project in your own words].
+Target users [who will use it]. The first version must support [core workflow]. Out of scope [excluded items].
+Existing preferences or limits [platform, language, budget, and so on; leave blank if unsure].
+Turn these into checkable acceptance criteria and fill in the project docs for me.
+Separate confirmed facts, proposals, and open questions. Ask only about issues that affect implementation or approval.
+For a complex task, create a record using docs/TASK_TEMPLATE.md. Handle a small task without a new file.
+Confirm the requirements in this step. Application code comes later.
+```
+
+### Chinese
 
 ```text
 请读取 AGENTS.md、docs/PROJECT.md 和 docs/DEVELOPMENT.md，检查当前仓库。
@@ -17,7 +34,19 @@ AI 默认维护受影响的文档：项目目标 → `PROJECT.md`，命令与验
 这一步先确认需求，不写业务代码。
 ```
 
-## 第 2 步：选择技术方案和代码结构
+## Step 2: Choose the approach and code structure
+
+### English
+
+```text
+Based on the confirmed requirements, recommend the simplest maintainable approach. Explain required dependencies and alternatives.
+Describe the entry point, main workflow functions, inputs and outputs, reusable features, external services, and data boundaries.
+Prefer one .py file for a simple Python project. Split a complex project by responsibility and explain the choice.
+Follow the rules for top-level functions, the main() entry point, and using classes or abstract classes only where helpful.
+Record the proposal in docs/ARCHITECTURE.md and wait for my approval before installing dependencies or implementing it.
+```
+
+### Chinese
 
 ```text
 请基于已确认需求给出一个最简单可维护的推荐方案，说明必要依赖及替代选择。
@@ -27,17 +56,42 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 将提议记录到 docs/ARCHITECTURE.md，等待我确认；暂不安装依赖或实现。
 ```
 
-## 第 3 步：确认方案，建立可运行骨架
+## Step 3: Approve the approach and build a working skeleton
+
+### English
+
+```text
+Use the approach you just recommended. I approve installing the required project-local dependencies you listed for it.
+Build the smallest runnable skeleton and set up the relevant checks. Follow the repository's entry point and code organization rules.
+Run the actual commands and record the environment, dependencies, startup, and checks in docs/DEVELOPMENT.md.
+Update the structure and confirmed decisions. Keep README.md in English and briefly describe the project and its layout.
+Follow the approval rules for new runtime dependencies outside the plan, high-impact actions, or external writes.
+```
+
+### Chinese
 
 ```text
 采用你上一条推荐的方案，授权安装该方案明确列出的必要项目本地依赖。
 建立最小可运行骨架和适用的检查配置，遵循仓库的入口与代码组织规则。
 运行实际命令，把环境、依赖、启动及检查方式写入 docs/DEVELOPMENT.md。
-更新结构与已确认决策，并将 README 中英文改为本项目的简洁介绍和结构，保留语言切换。
+更新结构与已确认决策，并更新英文 README.md，简要介绍本项目和结构。
 新增方案外的运行时依赖、高影响操作或外部写入时，再按规则确认。
 ```
 
-## 第 4 步：完成最小功能
+## Step 4: Build the smallest usable version
+
+### English
+
+```text
+Build the smallest usable version that meets the confirmed requirements and acceptance criteria.
+Organize workflow functions by business step and put shared logic in independent helpers. Keep function definitions at module level or as methods.
+Cover input validation, the main flow, and needed failure handling. Keep unrelated features and early abstractions out of scope.
+If an external service is not set up, use a clearly labeled mock and report that live integration is pending.
+Add needed tests, run relevant checks, and update affected docs and task progress.
+I approve local implementation and testing. Live paid calls, sends, publishing, and production writes require separate approval.
+```
+
+### Chinese
 
 ```text
 请按已确认的需求和验收条件，完成最小可用版本。
@@ -48,7 +102,19 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 授权范围是本地实现与测试，不包括真实付费调用、发送、发布或生产写入。
 ```
 
-## 第 5 步：测试、审查和验收
+## Step 5: Test, review, and check acceptance
+
+### English
+
+```text
+Check each acceptance criterion. Run the relevant tests, static checks, and builds. Check the actual page if the project has a UI.
+Review normal cases, edge cases, failures, data and permissions, compatibility, and repeated actions.
+Check that people and AI can review the code, the entry point is clear, functions are not nested, and the file split fits the project's size.
+Fix confirmed problems. Keep the existing check standards and avoid unrelated refactors.
+Update the docs and task record. Report passes, failures, and unverified items with reasons. Label mock results as such.
+```
+
+### Chinese
 
 ```text
 请逐条核对验收条件，运行适用的测试、静态检查和构建；有界面时检查真实页面。
@@ -58,7 +124,19 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 更新文档和任务记录，报告已通过、失败、未验证项及原因，不将模拟成功当成真实集成成功。
 ```
 
-## 可选：接入真实服务
+## Optional: Connect a live service
+
+### English
+
+```text
+Connect [mock feature] to [service name and connection method].
+Check official docs and required dependencies first. Then implement the adapter and error handling, and keep a mock for isolated tests.
+Create an .env.example without secrets and write setup instructions. I will keep keys out of the conversation.
+Explain the account steps needed for safe setup. Maintain the docs and code for me.
+I approve integration work and isolated tests. Live call charges, sends, and production writes require separate explicit approval.
+```
+
+### Chinese
 
 ```text
 请把[模拟功能]接入[服务名称及连接方式]。
@@ -68,7 +146,19 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 本次授权实现集成和隔离测试；真实调用费用、发送或生产写入另行明确授权。
 ```
 
-## 可选：限定范围的真实验证
+## Optional: Verify a live service within a set scope
+
+### English
+
+```text
+Local credentials are configured safely. Keep their contents private.
+I approve one live check for [exact action], [exact target], and [test environment].
+Allowed inputs and data [scope]. Maximum attempts or cost [limit].
+Check the prerequisites first. Run the check within the approved scope and report the actual result.
+If the result is uncertain, stop and update the verification record. Further retries or a wider target need approval.
+```
+
+### Chinese
 
 ```text
 本地凭证已安全配置，请勿打印或读取展示其内容。
@@ -78,7 +168,18 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 结果不确定时停止，不擅自重试或扩大目标，更新验证记录。
 ```
 
-## 测试后：修改细节
+## After testing: Adjust a detail
+
+### English
+
+```text
+After trying it, I want to change [describe the detail or show what happened].
+Current behavior [what happens now]. Expected behavior [what I want].
+Keep [behavior that must stay].
+Make the smallest change. Check the change and the existing behavior it affects. Update related docs and any needed tests.
+```
+
+### Chinese
 
 ```text
 我试用后希望调整：[描述细节或附上现象]。
@@ -87,7 +188,18 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 请做最小改动，验证该调整及受影响的原功能，更新相关文档和必要测试。
 ```
 
-## 测试后：修复缺陷
+## After testing: Fix a bug
+
+### English
+
+```text
+Problem [symptom and redacted error].
+Steps to reproduce [actions or input]. Expected result [result]. Actual result [result].
+Find the cause first. If possible, add a failing test that reproduces the issue, then fix it and verify the result.
+Keep valid tests and check standards in place. Base the change on evidence and update the verification record and affected docs.
+```
+
+### Chinese
 
 ```text
 出现问题：[错误现象与脱敏报错]。
@@ -96,7 +208,18 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 不要靠猜改、删除有效测试或放宽检查处理；更新验证记录和受影响文档。
 ```
 
-## 后续：增加新需求
+## Later: Add a requirement
+
+### English
+
+```text
+Add [new requirement] to the existing project. Acceptance criteria [checkable behavior].
+Out of scope [excluded items]. Keep compatible [existing features or interfaces].
+Check the impact and current structure, then update the project docs. Create a separate record for a complex task.
+Complete and verify low-risk changes directly. Follow the approval rules for new dependencies or high-impact actions.
+```
+
+### Chinese
 
 ```text
 在现有项目增加：[新需求]。验收条件：[可检查的行为]。
@@ -105,7 +228,18 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 低风险改动直接完成并验证，新增依赖或高影响操作按规则确认。
 ```
 
-## 后续：代码整理
+## Later: Clean up the code
+
+### English
+
+```text
+Clean up [file or module] and preserve its public behavior.
+Make the workflow clear and easy to review. Remove duplication and layers that add no value.
+Keep functions out of other functions. Keep simple projects in one file. Split complex projects by responsibility and explain why.
+Check existing behavior and tests first. Make the smallest cleanup, verify behavior, and update the architecture docs.
+```
+
+### Chinese
 
 ```text
 请整理[文件或模块]，保持对外行为不变。
@@ -114,7 +248,17 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 先检查现有行为和测试，再作最小整理，验证行为未变并更新结构文档。
 ```
 
-## 后续：更换会话继续
+## Later: Continue in a new session
+
+### English
+
+```text
+Read the repository rules, project docs, and current task record. Check the repository state, then report what is done and what comes next.
+Continue the original task within approval already granted. If new approval is needed, name the exact action and target.
+Use the available records when past chat details are missing. Keep the progress and docs up to date.
+```
+
+### Chinese
 
 ```text
 请读取仓库规则、项目文档及当前任务记录，复核仓库状态后说明已完成项和下一步。
@@ -122,7 +266,18 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 信息不完整时不要假设过去的聊天内容，由你维护后续进度和文档。
 ```
 
-## 后续：修改通用规则
+## Later: Change a general rule
+
+### English
+
+```text
+Add this agreement to the general rules [specific agreement].
+Check for conflicts and edit only the affected rules and explanations.
+Update AGENTS.md, run the sync script, and run it again with --check to verify the Copilot copy.
+Update any affected project docs or prompts and handle the sync for me.
+```
+
+### Chinese
 
 ```text
 请将这项约定加入通用规则：[具体约定]。
@@ -131,4 +286,4 @@ Python 简单项目优先一个 .py，复杂项目按职责分文件；说明选
 如影响项目文档或提示词，一并更新；不要要求我手动同步文件。
 ```
 
-上传或部署是独立动作。需要 AI 执行时，用对话明确仓库、分支或环境及允许的操作；上传流程见 [GITHUB.md](GITHUB.md)。
+Pushing or deploying is a separate action. To ask the AI to do it, specify the repository, branch or environment, and the allowed actions. See the [GitHub guide](GITHUB.md).

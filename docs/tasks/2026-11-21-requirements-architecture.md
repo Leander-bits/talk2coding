@@ -1,38 +1,38 @@
-# 任务：talk2coding 首版需求确认与架构提议
+# Task: Confirm First-Version Requirements and Propose the Architecture
 
-状态：需求和首版架构已由用户确认。
+Status: The user confirmed the requirements and first-version architecture.
 
-日期：2026-11-21。
+Date: 2026-11-21.
 
-## 目标与验收
+## Goals and Acceptance
 
-- 要解决的问题、期望行为：把赘述、重复或跳跃的口述开发需求整理为可交给编码 AI 的 prompt，在 VS Code PowerShell 中运行并输出；以按住说话控制采集。
-- 本次不做、必须保留的行为：仅调研与文档；不写业务代码、不录音、不安装依赖、不下载模型、不实际请求 DeepSeek；保留规则模板、同步脚本与现有 CI。
-- [x] 正常流程：记录已确认需求、首版范围提议、整体数据流、拟议模块、ASR 选型依据和验收草案（PROJECT A1–A14）。
-- [x] 边界与失败情况：记录未按键不采集、释放停止、忙碌/超限/静音、权限/设备失败、ASR/API 错误、数据保存和退出清理。
-- [x] 2026-11-22 确认 Q1/Q2。使用官方当前 DeepSeek-V4.1-Flash，松开显示转写，可继续补充，按 Enter 统一生成。
-- [ ] 后续实现并验收；不属于本次授权范围。
+- Turn long, repetitive, or hard-to-follow spoken development requests into a prompt for a coding AI. Run and display the result in VS Code PowerShell. Control capture with a push-to-talk key.
+- This phase covered research and documentation only. Application code, recording, dependency installation, model downloads, and live DeepSeek requests were outside its scope. The rules template, sync script, and CI remained part of the project.
+- [x] Record confirmed requirements, the proposed first-version scope, the full data flow, proposed modules, the ASR choice and rationale, and draft criteria PROJECT A1–A14.
+- [x] Record idle capture, stop on release, busy input, duration limits, silence, permission and device failures, ASR and API errors, data retention, and exit cleanup.
+- [x] Confirm Q1 and Q2 on 2026-11-22. Use the official DeepSeek-V4.1-Flash service. Show the transcript on release, allow more segments, and use Enter to generate one prompt.
+- [ ] Implement and verify in a later phase with separate approval.
 
-## 计划与授权
+## Plan and Approval
 
-- [x] 查实现和测试，获取基线：工作区干净；没有应用、依赖或业务测试；没有子目录规则。
-- [x] 完成此次最小交付：只读硬件检查、官方资料调研、需求/架构/环境文档及双语 README；无业务实现与新依赖。
-- [x] 验证、审查差异、更新受影响文档：核对完整已跟踪差异及新任务文件，检查本地链接、编码、空白、事实/提议区分和中英 README 对应内容。
-- 已授权的动作、目标与范围：用户要求读取规则与项目文档、检查当前仓库、提炼验收条件，由 AI 填写文档；允许为此进行只读调研及仓库内可逆文档编辑。
-- 待确认问题及高影响操作的恢复方法：本次没有待批准的高影响操作。后续安装候选运行时依赖需按 AGENTS.md 明确授权；真实 API 联调需另明确端点/模型、请求数量或预算和发送文字范围。本次不提前索取密钥或调用授权。
+- [x] Inspect the implementation and tests for a baseline. The working tree was clean and there was no app, dependency list, feature test, or directory rule.
+- [x] Deliver read-only hardware checks, official source research, requirements, architecture, environment docs, and the bilingual README used at that time. This phase added no application code or dependencies.
+- [x] Review the full tracked diff and new task record. Check local links, encoding, whitespace, the distinction between facts and proposals, and consistency between the two README languages.
+- The user approved reading the rules and project docs, inspecting the repository, defining checkable acceptance criteria, and having the AI fill in the docs. This covered read-only research and reversible local document edits.
+- This phase had no high-impact action awaiting approval. Installing candidate runtime dependencies required explicit approval under AGENTS.md. Live API tests would need a target endpoint and model, request count or budget, and allowed text. The phase did not require a key or call approval.
 
-## 验证与交接
+## Verification and Handoff
 
-| 命令 / 人工检查 | 环境与前提 | 实际结果 |
+| Command or manual check | Environment and prerequisites | Actual result |
 | --- | --- | --- |
-| `git status --short`、文件清单及项目文档阅读 | 修改前，仓库根目录 | 工作区干净；通用模板，未发现应用代码、依赖配置、业务测试或目录规则 |
-| `python --version` | 现有 PowerShell | Python 3.13.2；不是应用依赖兼容性结果 |
-| CIM 硬件字段与 `nvidia-smi` 只读查询 | Windows 本机 | Ryzen 7 7840H、15.2 GiB RAM、RTX 4060 Laptop GPU（8188 MiB）；尚未验证推理运行库 |
-| 官方资料对照 | 无认证网页读取 | 首选提议 large-v3-turbo + faster-whisper；核对 DeepSeek 旧名实际路由；完整来源链接在 ARCHITECTURE.md |
-| `python scripts/sync_instructions.py --check` | 现有 Python，仅只读检查 | 核心规则与 Copilot 副本一致；没有改写生成文件 |
-| `git diff --check` | 本次文档修改 | 通过，无空白错误 |
-| 内联 Python 文档检查（未新增脚本） | 六个改动 Markdown 文件，包括新任务记录 | UTF-8/LF、末尾换行、尾随空白、围栏及本地链接检查通过 |
+| `git status --short`, file inventory, and project docs review | Repository root before editing | Clean working tree with the general template. No app code, dependency config, feature tests, or directory rules found |
+| `python --version` | Existing PowerShell | Python 3.13.2. App dependency compatibility was outside this check |
+| Read-only CIM hardware and `nvidia-smi` queries | Local Windows machine | Ryzen 7 7840H, 15.2 GiB RAM, and an RTX 4060 Laptop GPU with 8188 MiB. Inference libraries still needed verification |
+| Check official sources | Anonymous web access | Proposed large-v3-turbo with faster-whisper and checked how the old DeepSeek name was routed. ARCHITECTURE.md records the full source links |
+| `python scripts/sync_instructions.py --check` | Existing Python, read-only check | Core rules matched the Copilot copy. The check left the generated file alone |
+| `git diff --check` | Documentation edits | Passed with no whitespace errors |
+| Inline Python documentation check using no new script | Six changed Markdown files, including the new task record | UTF-8, LF, final newlines, trailing whitespace, fenced blocks, and local links passed |
 
-- 已完成内容和关键文件：PROJECT 记录需求/未知项与验收草案，ARCHITECTURE 记录拟议结构/选型/状态机，DEVELOPMENT 记录真实环境与未执行项，README 中英同步说明当前阶段。
-- 未验证项、原因、失败尝试的证据：没有运行业务测试、热键/麦克风验证、模型推理或付费 API；本次范围是需求确认。首次 PowerShell 读取中文使用默认解码出现乱码，改用显式 UTF-8 后可读；没有据此修改文件编码或将乱码视为仓库损坏。
-- 2026-11-22 用户确认单个 Python 文件、Win32 键状态查询和标准库 HTTPS，授权在项目内安装列明的必要依赖。骨架交付见 [CLI 骨架任务](2026-11-22-cli-scaffold.md)。
+- PROJECT recorded requirements, open questions, and draft criteria. ARCHITECTURE recorded the proposed structure, model choice, and state flow. DEVELOPMENT recorded the actual environment and checks that did not run. The two README languages described the same stage.
+- Feature tests, shortcut and microphone checks, model inference, and paid API calls were outside this requirements phase. PowerShell's default encoding first garbled Chinese text. Reading with explicit UTF-8 fixed the display. The file encoding was already sound.
+- On 2026-11-22 the user confirmed a single Python file, Win32 key-state polling, and standard-library HTTPS, and approved installing the listed project-local dependencies. See the [CLI skeleton task](2026-11-22-cli-scaffold.md).

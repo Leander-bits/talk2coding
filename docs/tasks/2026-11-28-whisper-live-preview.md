@@ -1,29 +1,29 @@
-# 任务：Whisper 累积预览和中文转写整理
+# Task: Keep Earlier Text in Whisper Previews and Clean Up Chinese Transcripts
 
-状态：实现及本机验证已完成。
+Status: Implementation and local verification are complete.
 
-## 目标与验收
+## Goals and Acceptance
 
-- [x] 在松键前显示按录音速度回放的预览。超过旧版 8 秒时，前文仍可读，终端过窄时换行。
-- [x] 常见明确问句以问号结束。整理明显错断并保留否定、数字、文件名和带引号的原文。
-- [x] 从预览和整段整理中去除独立填充词，保留「这就是限制」等有实际含义的表达。
-- [x] 静音无字，预览失败后允许松键转写整段。
+- [x] Show the preview before the key is released when audio is played at recording speed. Keep earlier text readable after the old eight-second limit and wrap text in narrow terminals.
+- [x] End common, clear questions with a question mark. Fix obvious breaks and preserve negation, numbers, filenames, and quoted text.
+- [x] Remove standalone fillers from the preview and full transcript. Preserve meaningful phrases such as "This is the restriction."
+- [x] Show no text for silence. If the preview fails, transcribe the full recording when the key is released.
 
-## 计划与授权
+## Plan and Approval
 
-- [x] 查看当前 Whisper 实现与 Windows 工作流，复现超时和截掉前文。
-- [x] 利用现有本地 Whisper 缓存实现较短的预览解码、保留已确认前文及共享中文整理。
-- [x] 实测播放速度下的预览、终端换行和整段转写，运行并更新内联检查与文档。
+- [x] Review the current Whisper implementation and Windows workflow. Reproduce the delay and the loss of earlier text.
+- [x] Use the existing local Whisper cache to decode shorter previews, keep confirmed earlier text, and share Chinese transcript cleanup.
+- [x] Test the preview at normal playback speed, terminal wrapping, and full transcription. Run and update inline checks and documentation.
 
-## 验证与交接
+## Verification and Handoff
 
-| 命令 / 人工检查 | 环境与前提 | 实际结果 |
+| Command or manual check | Environment and prerequisites | Actual result |
 | --- | --- | --- |
-| 修改前转写 2 秒语音，检查长录音的预览快照 | Windows、现有 Whisper INT8 CPU | 第一轮推理约 9.4 秒，长录音快照只取末尾 8 秒 |
-| 原速回放 20.71 秒合成普通话及尾部静音 | 项目 `.venv`、离线模型、PowerShell 交互终端设为 38 列 | 首次预览约 3.43 秒，最后一版四行，保留首尾；静音独立测试返回空 |
-| 用 41.4 秒拼接音频直接验证预览的长音频解码分支 | 本机 Whisper INT8 CPU | 约 18.0 秒完成，两次保留「第一条」和「最终结果」 |
-| 松键后执行的整段识别函数 | 同一段合成语音 | 得到「第一条，把记录写到终端。第二条，不要改动配置，只增加一个选项。第三条，先显示清单。能不能在终端里查看最终结果？」 |
-| 两段 Windows 工作流内联检查、`compileall`、`pip check`、`--check` 及 `git diff --check` | 项目 `.venv` | 通过。覆盖 PCM、窄终端、预览空白与失败，及问号、引号、否定和文件名 |
+| Transcribe two seconds of speech before the change and check a long recording's preview snapshot | Windows, existing Whisper INT8 on CPU | The first inference took about 9.4 seconds. The long recording snapshot used only the last eight seconds. |
+| Play 20.71 seconds of synthetic Mandarin with trailing silence at normal speed | Project `.venv`, offline model, interactive PowerShell set to 38 columns | The first preview appeared after about 3.43 seconds. The last preview used four lines and kept the beginning and end. A separate silence check returned empty text. |
+| Use 41.4 seconds of joined audio to exercise the long recording preview path directly | Local Whisper INT8 on CPU | Finished in about 18.0 seconds and retained both occurrences of "first item" and "final result." |
+| Run the full transcription function used after key release | Same synthetic speech | The transcript read, in English translation, "First, write the record to the terminal. Second, do not change the configuration, only add one option. Third, show the list first. Can I view the final result in the terminal?" |
+| Both inline Windows workflow checks, `compileall`, `pip check`, `--check`, and `git diff --check` | Project `.venv` | Passed. Covered PCM audio, narrow terminals, empty and failed previews, question marks, quotes, negation, and filenames. |
 
-- 运行步骤见 [开发说明](../DEVELOPMENT.md)，过程见 [架构](../ARCHITECTURE.md)。
-- 预览尾部有过重复和误识别，样本中连着「第三条」的「就是」仍在预览里，整段结果正确清理。本次使用合成语音和实际 PowerShell 来验证预览，真实麦克风说话、VS Code 中的按键体验、真实口述准确率和付费 DeepSeek 请求仍待验证。
+- See the [development guide](../DEVELOPMENT.md) for the commands and the [architecture](../ARCHITECTURE.md) for the process.
+- The end of the preview sometimes repeated or misrecognized words. In the sample, a filler like "I mean" before "third item" remained in the preview. The full transcript removed it. This test used synthetic speech and a real PowerShell session. Speech through the microphone, how key presses feel in VS Code, accuracy on natural speech, and a paid DeepSeek request still need verification.

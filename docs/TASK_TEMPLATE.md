@@ -1,29 +1,29 @@
-# 任务：待确定
+# Task Name
 
-复杂任务时由 AI 复制到 `docs/tasks/任务名.md` 并维护。小任务可只用对话；不要覆盖此模板来记录具体任务。
+For complex work, the AI copies this file to `docs/tasks/task-name.md` and keeps the copy up to date. Small tasks can stay in conversation. Keep this file as a reusable template.
 
-状态：待开始
+Status: Not started
 
-## 目标与验收
+## Goals and Acceptance
 
-- 要解决的问题、期望行为：
-- 本次不做、必须保留的行为：
-- [ ] 正常流程：
-- [ ] 边界与失败情况：
+- Problem and expected behavior
+- Out-of-scope work and behavior to preserve
+- [ ] Normal flow
+- [ ] Edge cases and failures
 
-## 计划与授权
+## Plan and Approval
 
-- [ ] 查实现和测试，获取基线或复现。
-- [ ] 完成最小实现和必要测试。
-- [ ] 验证、审查差异、更新受影响文档。
-- 已授权的动作、目标与范围：
-- 待确认问题及高影响操作的恢复方法：
+- [ ] Inspect the implementation and tests. Establish a baseline or reproduce the problem.
+- [ ] Make the smallest complete change and add needed tests.
+- [ ] Verify the change, review the diff, and update affected docs.
+- Approved actions, targets, and scope
+- Open questions and recovery steps for high-impact actions
 
-## 验证与交接
+## Verification and Handoff
 
-| 命令 / 人工检查 | 环境与前提 | 实际结果 |
+| Command or manual check | Environment and prerequisites | Actual result |
 | --- | --- | --- |
 
-- 已完成内容和关键文件：
-- 未验证项、原因、失败尝试的证据：
-- 剩余步骤与阻碍：
+- Completed work and key files
+- Unverified items, reasons, and evidence from failed attempts
+- Remaining steps and blockers

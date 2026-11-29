@@ -1,71 +1,71 @@
-# 项目目标与约束
+# Project Goals and Constraints
 
-更新于 2026-11-28。首版 CLI 已接入按键录音、Whisper 和 DeepSeek 请求。真实设备、模型和付费 API 的验收进度见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+Updated 2026-11-28. The first CLI version supports push-to-talk recording, local Whisper transcription, and DeepSeek requests. See [DEVELOPMENT.md](DEVELOPMENT.md) for hardware, model, and paid API verification.
 
-## 已确认事实
+## Confirmed Facts
 
-- 工作名称沿用仓库名 **talk2coding**：把口述开发需求整理为编码 AI 可以使用的 prompt。
-- 目标用户是 vibe coding 用户、开发人员，首先满足个人使用。
-- 核心问题是口述可能包含赘述、重复、跳跃和不清楚的表达；需要理解、提取、重构和总结，而不只是逐字转写。
-- 运行位置是 Windows 上 VS Code 的 PowerShell 集成终端；生成的 prompt 显示在终端，由用户复制到右侧 Codex。
-- 第一版必须完成整体架构设计、开源语音识别模型选型，以及类似游戏的按住说话控制，避免启动后一直接收并转写声音。
-- 按住录音键时显示本地实时转写预览，松开后显示本段完整转写。可以继续按住补充，最后在终端按 Enter 统一生成 prompt。
-- 内容整理使用 DeepSeek 官方当前的 DeepSeek-V4.1-Flash 服务，官方 API 模型标识为 `deepseek-flash`。[官方说明](https://api-docs.deepseek.com/quick_start)
-- 首版采用单文件 Python CLI，`sounddevice` 录音、`faster-whisper` 转写，使用 OpenAI Python SDK 通过配置的 HTTPS API 根地址请求 DeepSeek。
+- The project is named **talk2coding**. It turns spoken development requests into prompts that a coding AI can use.
+- The target users are developers and people doing vibe coding. Personal use comes first.
+- Spoken requests can be wordy, repetitive, hard to follow, or unclear. The app needs to understand them, extract the important details, put them in order, and summarize them.
+- The app runs in the VS Code PowerShell terminal on Windows. Users copy the generated prompt from the terminal into the Codex panel.
+- The first version must define the architecture, choose an open-source speech recognition model, and use a game-style push-to-talk key. Audio capture starts when the user holds the key.
+- The user sees a live local preview while holding the recording key, then the full transcript of that segment on release. They can add more segments and press Enter in the terminal to generate a single prompt.
+- DeepSeek's DeepSeek-V4.1-Flash service organizes the text. Its API model ID is `deepseek-flash`. [DeepSeek docs](https://api-docs.deepseek.com/quick_start)
+- The first version is a single-file Python CLI. It uses `sounddevice` to record and `faster-whisper` to transcribe. The OpenAI Python SDK sends requests to the configured DeepSeek HTTPS API base URL.
 
-## 第一版范围
+## First-Version Scope
 
-从克隆到录制和生成 prompt 的步骤见[首次使用](DEVELOPMENT.md#首次使用)，验证状态见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+The [setup guide](DEVELOPMENT.md#first-time-setup) covers cloning, recording, and prompt generation. [DEVELOPMENT.md](DEVELOPMENT.md) records verification.
 
-1. 启动后检查选用的麦克风并加载本地 ASR 模型，显示录音键和操作提示，进入待命状态。提交转写时读取 DeepSeek 配置。
-2. 按住可配置键才打开音频采集。终端显示「录音中」后开始说话，录音期间累积显示本段转写，文字过长时换行。松开后先停止采集，再转写完整录音。
-3. E 替换当前草稿的最后一段。Enter 提交当前完整草稿，R 重新发送最近一次提交的转写。C 清空草稿和可重新提交的转写。
-4. 本地 ASR 使用 Whisper large-v3-turbo，运行引擎为 faster-whisper。预览和整段输出使用简体中文和英文词汇，整理明显错断的逗号及句末标点，去除独立的语气词和填充词，保留否定、数字及技术术语。
-5. DeepSeek 只处理本次确认的转写文本及固定整理指令；去掉口头赘述、合并重复、梳理顺序，保留目标、限制、否定和明确修正。
-6. 输出中文 Markdown prompt，依次使用 `# 目标`、`# 背景`、`# 需求`三个一级标题。限制写在对应需求下，有歧义或缺少关键信息时，在对应小节写「待确认」并说明需要确认什么。
-7. 终端状态信息与最终 prompt 分区。最终内容使用明确开始/结束标记，不掺入日志，供用户直接选择复制；一次完成后可开始新会话。
+1. At startup, check the selected microphone and load the local ASR model. Show the recording key and controls, then wait for input. Read the DeepSeek configuration when the user submits a transcript.
+2. Start audio capture when the user holds the configurable key. Show the recording notice and a growing preview that wraps across lines. When the user releases the key, stop capture and transcribe the full recording.
+3. E replaces the latest segment of the current draft. Enter submits the full draft. R resends the latest submitted transcript. C clears the draft and the saved submission.
+4. Local ASR uses Whisper large-v3-turbo with faster-whisper. The preview and full transcript use Simplified Chinese and English terms. Clean up clearly misplaced commas, sentence endings, and standalone fillers. Preserve negatives, numbers, and technical terms.
+5. DeepSeek receives the selected transcript and fixed editing instructions. It removes filler, combines repeated points, and puts the request in order while preserving goals, constraints, negatives, and explicit corrections.
+6. Output a Chinese Markdown prompt with three level-one headings in order for Goal, Background, and Requirements. Put constraints under the relevant requirement. Mark unclear points or missing key facts as needing confirmation and say what to confirm.
+7. Show terminal status messages in English and keep them separate from the prompt. Use start and end markers around the final output so users can copy the Markdown. Users can start a new session after finishing.
 
-第一版暂不纳入：VS Code 插件、图形界面、自动操作 Codex、自动提交代码、自动执行生成的命令、自动读仓库补充上下文、唤醒词、后台常驻录音、云端 ASR、账户系统、数据库和跨设备同步。剪贴板自动写入也不作为首版必需项。
+Out of scope for the first version are a VS Code extension, a graphical interface, automatic control of Codex, automatic commits, running generated commands, reading the repository automatically for context, wake words, background recording, cloud ASR, an account system, a database, and cross-device sync. The first version can rely on manual copying.
 
-## 约束与数据边界提议
+## Proposed Constraints and Data Boundaries
 
-| 项目 | 提议与状态 |
+| Topic | Proposal and status |
 | --- | --- |
-| 实现方式 | Windows x64 上的 Python 3.13 单文件 CLI，使用项目虚拟环境 |
-| 录音控制 | 程序运行期间查询全局录音键状态。会话命令只在终端中接收 |
-| 待命与停止 | 待命、松开后处理整段、生成 prompt 期间不采集麦克风。录音键释放、取消、异常和退出均停止采集 |
-| 数据流 | 本地采集音频并转写。Enter 发送草稿，R 发送最近一次提交的转写，均附固定整理指令 |
-| 保存策略 | 当前音频、草稿和最近一次提交保存在内存。C 清空草稿和最近提交，退出时释放内存。终端可能保留滚动记录，模型权重缓存单独管理 |
-| 凭证 | 仅通过环境变量等本地安全配置提供，不写入仓库或日志；不要求用户在对话中提供密钥 |
-| 外部调用 | 本次没有实际调用授权；后续真实付费联调另按明确目标、次数/预算和测试文字范围授权 |
-| 性能 | 不以官方基准代替本机结果；先测加载、转写和生成耗时，再确定可承诺指标 |
+| Implementation | Single-file Python 3.13 CLI on Windows x64, using a project virtual environment |
+| Recording control | Poll the global recording key while the program runs. Receive session commands only from the terminal |
+| Idle and stop behavior | Keep the microphone idle while waiting, processing the full recording after release, or generating a prompt. Stop capture on key release, cancellation, error, or exit |
+| Data flow | Capture and transcribe audio locally. Enter sends the draft and R sends the latest submission, each with the fixed editing instructions |
+| Retention | Keep the current audio, draft, and latest submission in memory. C clears the draft and latest submission. Exit releases memory. The terminal may retain scrollback. The model cache is managed separately |
+| Credentials | Use secure local configuration such as environment variables. Keep credentials out of the repository, logs, and conversation |
+| External calls | Live calls require separate approval for the target, request count or budget, and allowed text |
+| Performance | Measure local loading, transcription, and generation before setting targets. Use official benchmarks as reference only |
 
-## 可检查的验收条件
+## Acceptance Criteria
 
-以下是首版验收条件。当前 Whisper 验证见[语言与逗号整理](tasks/2026-11-28-whisper-language.md)和[累积预览和转写整理](tasks/2026-11-28-whisper-live-preview.md)。早期记录包括[快捷键、标点和提示词](tasks/2026-11-22-punctuation-and-repeat.md)、[实时转写](tasks/2026-11-22-live-transcript.md)、[录音与 DeepSeek](tasks/2026-11-22-record-and-generate.md)和[骨架阶段验收](tasks/2026-11-22-scaffold-acceptance-audit.md#逐条核对)。
+These criteria apply to the first version. Current Whisper checks are in the [language and comma task](tasks/2026-11-28-whisper-language.md) and [growing preview and cleanup task](tasks/2026-11-28-whisper-live-preview.md). Earlier records cover [shortcuts, punctuation, and prompts](tasks/2026-11-22-punctuation-and-repeat.md), [live transcription](tasks/2026-11-22-live-transcript.md), [recording and DeepSeek](tasks/2026-11-22-record-and-generate.md), and the [skeleton acceptance audit](tasks/2026-11-22-scaffold-acceptance-audit.md#criterion-by-criterion-review).
 
-| 编号 | 场景与检查方法 | 通过条件 |
+| ID | Scenario and check | Pass criteria |
 | --- | --- | --- |
-| A1 | 阅读架构和选型记录 | 可定位入口、模块职责、依赖方向、录音状态机、数据边界、失败处理、模型依据与替代方案；提议与现状明确区分 |
-| A2 | 在 VS Code PowerShell 启动并连续待命 30 秒，旁边播放声音 | 无音频帧进入会话缓冲，无转写任务、无模型 API 请求；麦克风采集流未启动 |
-| A3 | 连续按住、松开录音键 10 次，包含长按重复事件和一段超过 8 秒、能占多行的讲话 | 松键前可见累积预览，超过一行时换行，开头保留在预览或终端滚动记录中。每次只开始一段，松开即停止采集，最终整段包含首尾词 |
-| A4 | 在终端、编辑器、Codex 面板间切换焦点进行按住/松开 | 录音键在普通桌面会话有效，松开不因焦点变化丢失；Enter 等命令不在其他面板触发；不要求管理员运行，不静默改 VS Code 快捷键 |
-| A5 | 麦克风列表、指定设备及默认设备测试 | 使用用户选定的输入设备；无设备、权限拒绝、采样率不支持、设备断开时给出可操作错误并释放资源 |
-| A6 | 短按、纯静音、噪声、超过录音上限 | 空/无有效语音段不进入生成；达到建议单段 120 秒上限时停止并提示分段补充，不静默截断；误判可重录 |
-| A7 | 用至少 10 段经同意的本人口述样本验证 ASR | 覆盖普通话、英文技术词、数字、否定、口头修正和噪声；预先标注关键事实，建议至少 90% 样本未经修正即保留全部关键事实；逐项记录错误，提交前可修正。该门槛为待样本基线确认的草案，不代表已测准确率 |
-| A8 | 录制两段、修正末段并按 Enter，随后按 R | Enter 仅发送当前两段，R 仅发送最近提交的同一份文字并保留新草稿。长按 R 不重复发送，C 清空草稿和最近提交 |
-| A9 | 用固定转写验证整理质量 | 至少覆盖赘述、重复、明确改口、冲突、信息不足五类；明确事实与限制全部保留，无擅自新增功能/技术栈；未消解冲突列为待确认 |
-| A10 | 查看生成内容并复制到 Codex 输入框 | 标题层级和顺序符合固定格式，中文可读，正文无日志或推理内容，供用户手动复制 |
-| A11 | 模拟缺密钥、鉴权失败、限流、超时、空响应和输出截断 | 不报告成功，不静默换模型；当前转写保留供修正或主动重试；每次提交最多一个在途请求，无无限重试 |
-| A12 | 模拟队列溢出、忙碌时按键、取消、Ctrl+C 和异常退出 | 溢出可见且重录，忙碌时的操作不触发后续录音或请求。退出时停止采集和键状态查询，按保存策略清理会话数据 |
-| A13 | 联调前后检查网络、文件及日志 | 音频不上传、不默认落盘；只发送当前提交文字与固定指令；日志无密钥、完整录音或默认保存的完整转写 |
-| A14 | 模型预热后对同一组 10/30/60 秒录音计时 | 记录模型/权重版本、推理设备、精度、耗时和峰值内存/显存；建议 GPU 转写耗时不超过录音时长，正式性能门槛待基线确认 |
+| A1 | Read the architecture and model decision records | Find the entry point, module roles, dependency direction, recording states, data boundaries, failure handling, model rationale, and alternatives. The docs clearly label proposals and current behavior |
+| A2 | Start in VS Code PowerShell and leave it idle for 30 seconds with sound playing nearby | The capture stream stays closed. The session buffer receives no audio frames. No transcription job or model API request starts |
+| A3 | Hold and release the recording key 10 times, including key-repeat events and speech longer than 8 seconds that wraps across lines | A growing preview appears before release. The beginning stays visible or can be found in scrollback. Each press starts one segment, release stops capture, and the full transcript includes the beginning and end |
+| A4 | Move focus between the terminal, editor, and Codex panel while pressing and releasing the key | The recording key works in a normal desktop session. A focus change does not hide the release. Enter and other terminal commands do not fire from other panels. The app works without admin rights and leaves VS Code shortcuts alone |
+| A5 | Test the microphone list, a chosen input, and the default input | The app uses the chosen device. Missing devices, permission denial, unsupported sample rates, and interruptions produce messages the user can act on and release resources |
+| A6 | Test a short press, pure silence, noise, and a recording past the limit | Empty or unusable segments stay out of generation. At the proposed 120-second limit, the app stops and tells the user to add another segment, so a recording cannot be cut short silently. The user can retry a bad segment |
+| A7 | Test ASR on at least 10 samples from the user, with their consent | Cover Mandarin, English technical terms, numbers, negatives, spoken corrections, and noise. Mark key facts first. The proposed baseline is that at least 90% of samples retain every key fact without edits. Record each error and allow edits before submission. The target is a draft and still needs a measured baseline |
+| A8 | Record two segments, fix the last one, press Enter, then press R | Enter sends only the two current segments. R sends only the same latest submission and keeps any new draft. Holding R sends once. C clears the draft and latest submission |
+| A9 | Check cleanup with fixed transcripts | Cover filler, repetition, explicit corrections, conflicting details, and missing information. Keep clear facts and constraints. Keep additions within the requested scope and stack. Mark unresolved conflicts for confirmation |
+| A10 | View the output and copy it into Codex | The headings have the required levels and order. The Chinese is readable. The prompt body contains no logs or reasoning and can be copied by hand |
+| A11 | Simulate missing keys, auth failures, rate limits, timeouts, empty results, and cut-off output | Report failure clearly. Keep the selected model and preserve the transcript for editing or manual retry. At most one request is in flight per submission, with no endless retries |
+| A12 | Simulate buffer overflow, input while busy, cancellation, Ctrl+C, and abnormal exit | Show overflow and allow re-recording. Input while busy does not trigger later recording or requests. On exit, stop capture and key polling and clear session data as specified |
+| A13 | Check network, files, and logs before and after integration testing | Audio stays local and is not saved by default. Only the selected transcript and fixed instructions are sent. Logs contain no secrets, full recordings, or automatically saved full transcripts |
+| A14 | After model warm-up, time the same 10-, 30-, and 60-second recordings | Record the model and weights, inference device, precision, timing, and peak RAM or VRAM. The proposed GPU target is transcription no slower than the recording duration. Confirm the baseline before setting a formal target |
 
-## 关键未知项
+## Key Open Questions
 
-| 编号 | 未知项 | 影响与处理 |
+| ID | Open question | Impact and next step |
 | --- | --- | --- |
-| Q3 | 麦克风设备、快捷键冲突、GPU 运行库和真实识别效果 | 实现前只读检查与本地验证；具体键位、时长上限为可配置细节，无需现在逐一提问 |
-| Q4 | 能接受的延迟与费用上限 | 本次不调用付费 API；后续真实联调前明确费用范围。当前不作速度/成本承诺 |
+| Q3 | Microphone device, shortcut conflicts, GPU runtime, and real recognition quality | Run read-only checks and local verification first. The key and duration limit are configurable details |
+| Q4 | Acceptable latency and cost | Agree on the cost scope before live paid tests. Set latency and cost targets once there is a baseline |
 
-架构与选型见 [ARCHITECTURE.md](ARCHITECTURE.md)，实际环境和命令见 [DEVELOPMENT.md](DEVELOPMENT.md)。[需求与架构记录](tasks/2026-11-21-requirements-architecture.md) · [骨架任务记录](tasks/2026-11-22-cli-scaffold.md)
+See [ARCHITECTURE.md](ARCHITECTURE.md) for design and model choices and [DEVELOPMENT.md](DEVELOPMENT.md) for the actual environment and commands. See also the [requirements and architecture record](tasks/2026-11-21-requirements-architecture.md) and [skeleton task](tasks/2026-11-22-cli-scaffold.md).

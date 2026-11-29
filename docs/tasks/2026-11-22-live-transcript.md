@@ -1,28 +1,28 @@
-# 任务：按住录音键时显示实时转写
+# Task: Show Live Transcription While Holding the Recording Key
 
-状态：代码和本地验证已完成。记录于 2026-11-22。
+Status: Implementation and local verification completed on 2026-11-22.
 
-## 目标与验收
+## Goals and Acceptance
 
-- [x] 在按住 F7 期间显示 Whisper 预览。松开后关闭麦克风，转写完整一段，可继续按住补充。
-- [x] 保留 Enter 提交边界，只把完整段落送入现有生成流程，预览任务保持有界。
-- [x] 核对正常启动自动准备模型的逻辑，说明已有缓存和下载中断时的行为。
+- [x] Show a Whisper preview while F7 is held. On release, close the microphone stream and transcribe the full segment. Allow more segments.
+- [x] Keep Enter as the submission boundary. Send only full segments to the existing generation flow and keep preview jobs bounded.
+- [x] Check that normal startup prepares the model automatically. Explain how the cache and interrupted downloads work.
 
-## 计划与授权
+## Plan and Approval
 
-- [x] 检查上一步实现和 17 项基线测试，复核本机缓存和已安装下载库。
-- [x] 引入一个标准库后台线程处理短窗预览，保留松开后整段转写。更新测试、README 和项目文档。
-- [x] 重跑本地测试、编译、依赖和规则一致性检查。
-- 本次范围为本地实现和测试。权重获取和付费 API 的行为按现有项目规则。
+- [x] Check the previous implementation and 17 baseline tests. Review the local cache and installed download library again.
+- [x] Use one standard-library background thread to preview a short audio window. Keep full transcription on release. Update tests, the README, and project docs.
+- [x] Rerun local tests, compilation, dependency checks, and rule consistency checks.
+- This phase covered local implementation and testing. Model downloads and paid API use followed the existing project rules.
 
-## 验证与交接
+## Verification and Handoff
 
-| 验证 | 环境 | 实际结果 |
+| Check | Environment | Actual result |
 | --- | --- | --- |
-| `python -m unittest discover -s tests -v` | Windows 项目虚拟环境，模拟录音流、键状态、模型结果和下载 | 20 项通过。覆盖松开前显示预览、释放后关闭录音并转写整段、慢推理时不排队、清除预览，以及在缓存完整和不完整时分别走本地读取与自动下载 |
-| `--check`、`--help` | 实际运行 Windows CLI | 均成功。帮助展示实时转写流程，诊断列出 10 个输入设备条目 |
-| `compileall`、`pip check`、规则一致性、`git diff --check` | 项目根目录 | 通过 |
+| `python -m unittest discover -s tests -v` | Windows project virtual environment with mock audio streams, key states, model results, and downloads | 20 tests passed. They covered preview before release, microphone closure and full transcription afterward, a slow model without a backlog, preview clearing, loading a complete cache, and automatic download for an incomplete one |
+| `--check` and `--help` | Actual Windows CLI | Both succeeded. Help described the live transcription flow and diagnostics listed 10 audio input entries |
+| `compileall`, `pip check`, rule consistency, and `git diff --check` | Project root | Passed |
 
-- 当前本机模型缓存只有不完整文件。本轮没有运行真实 Whisper 推理，预览延迟和中文识别质量待模型下载完成后实测。
-- 已核对本机 Hugging Face 下载库的临时文件行为。完整缓存可重用，跨进程重试未完成文件不保证续传。默认命令自动下载，`--prepare-model` 只是可选的预下载入口。
-- 使用方式见 [开发说明](../DEVELOPMENT.md)，架构见 [ARCHITECTURE.md](../ARCHITECTURE.md)。
+- At this stage the local model cache held only incomplete files. Live Whisper inference, preview delay, and Chinese recognition quality needed verification after the download.
+- The local Hugging Face library's temporary file behavior was checked. A complete cache can be reused. A new process may restart the unfinished download. The default command downloads automatically, and `--prepare-model` can download ahead of time.
+- See the [development guide](../DEVELOPMENT.md) for usage and [ARCHITECTURE.md](../ARCHITECTURE.md) for the design.

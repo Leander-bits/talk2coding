@@ -1,28 +1,28 @@
-# 任务：限制转写语言并改善逗号
+# Task: Limit Transcript Languages and Improve Commas
 
-状态：实现和本机验证已完成。
+Status: Implementation and local verification are complete.
 
-## 目标与验收
+## Goals and Acceptance
 
-- [x] 预览和整段只选择普通话或英语解码。繁体转为简体，英语词汇保留，西里尔字母、假名和韩文过滤。
-- [x] 去掉介词与宾语、动词与宾语之间的误逗号。明确的分句和条件句保留逗号。
-- [x] 保留 `1,024`、`app.py`、引号里的原文及否定词。无有效词汇的片段返回空。
+- [x] Select only Mandarin or English when decoding the preview and full recording. Convert Traditional Chinese to Simplified Chinese, keep English words, and filter out Cyrillic, kana, and Korean characters.
+- [x] Remove incorrect commas between prepositions and their objects, and between verbs and their objects. Keep commas in clear clause boundaries and conditional sentences.
+- [x] Keep `1,024`, `app.py`, quoted text, and negation. Return an empty result for segments without valid words.
 
-## 计划与授权
+## Plan and Approval
 
-- [x] 用混合文字和词时间戳复现原来的逗号断裂和外国文字。
-- [x] 用 Windows 系统 ICU 整理汉字，限制现有 Whisper 的解码语言并收紧分句规则。
-- [x] 运行工作流内联检查、本机 Whisper 回放和最终转写，核对文档。
+- [x] Use mixed scripts and word timestamps to reproduce misplaced commas and unexpected foreign characters.
+- [x] Use Windows system ICU to normalize Chinese characters, limit the languages already supported by Whisper decoding, and tighten the clause rules.
+- [x] Run inline workflow checks, local Whisper playback, and final transcription. Review the docs.
 
-## 验证与交接
+## Verification and Handoff
 
-| 命令 / 人工检查 | 环境与前提 | 实际结果 |
+| Command or manual check | Environment and prerequisites | Actual result |
 | --- | --- | --- |
-| 用文本与词时间戳复现误断 | 本机原实现 | 「写入」和「日志」之间的停顿会在整段转写中补逗号，预览文字可保留繁体和西里尔字母 |
-| 运行 Windows 工作流两段内联检查 | 项目 `.venv`、Windows ICU | 通过。覆盖双语选择、繁体转换、西里尔字母等文字过滤、引号、数字和逗号 |
-| 按原速回放 16.5 秒普通话夹英文样本 | 已缓存 Whisper INT8，交互 PowerShell，50 列 | 预览累积至三行，保留「写入日志文件」、`PowerShell` 和条件逗号。最终结果中「里」误识别为「例」 |
-| 用本机模型处理纯英文合成语音和静音 | 已缓存 Whisper INT8，离线运行 | 纯英文样本保留 `Python`、`Windows` 对应词汇。静音返回空文本 |
-| `compileall`、`pip check`、`--check`、`git diff --check` | 项目 `.venv` | 通过 |
+| Reproduce a misplaced comma using text and word timestamps | Original local implementation | A pause between "write to" and "the log" added a comma in the full transcript. Previews could contain Traditional Chinese and Cyrillic. |
+| Run both inline checks in the Windows workflow | Project `.venv`, Windows ICU | Passed. The checks covered language selection, conversion to Simplified Chinese, filtering Cyrillic and other scripts, quotes, numbers, and commas. |
+| Play a 16.5-second Mandarin sample with English words at normal speed | Cached Whisper INT8, interactive PowerShell, 50 columns | The preview grew to three lines and kept "write to the log file," `PowerShell`, and a comma in a conditional sentence. The final transcript confused the Mandarin word for "inside" with a character meaning "example." |
+| Run the local model on synthetic speech in English and on silence | Cached Whisper INT8, offline run | The English sample kept `Python` and `Windows`. Silence returned empty text. |
+| `compileall`, `pip check`, `--check`, `git diff --check` | Project `.venv` | Passed. |
 
-- 可按 [开发说明](../DEVELOPMENT.md) 运行并试读示例。模型和数据边界见[架构](../ARCHITECTURE.md)。
-- 俄语字母过滤以文本和模拟语言检测验证，实际俄语录音、真实麦克风口述及付费 DeepSeek 请求待验证。识别错词可用 E 修正。
+- Follow the [development guide](../DEVELOPMENT.md) to run the app and read the example aloud. See the [architecture](../ARCHITECTURE.md) for the model and data boundaries.
+- Russian character filtering was checked using text and simulated language detection. Real Russian audio, speech through the microphone, and a paid DeepSeek request still need verification. Press E to correct misrecognized words.

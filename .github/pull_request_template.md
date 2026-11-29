@@ -1,20 +1,20 @@
-## 目的与结果
+## Purpose and Result
 
-<!-- 获授权创建 PR 时由 AI 填写：解决的问题、行为变化、相关任务。 -->
+<!-- The AI fills this in after approval to open a PR. Describe the problem, behavior changes, and related tasks. -->
 
-## 验证
+## Verification
 
-<!-- 列出实际运行的命令及结果；UI 改动按需提供预览或截图。 -->
+<!-- List the commands you ran and their results. Include a preview or screenshots for UI changes when useful. -->
 
-- 已运行：
-- 未运行及原因：
+- Checks run
+- Checks skipped and why
 
-## 影响与恢复
+## Impact and Recovery
 
-<!-- 按需填写接口、依赖、配置、数据迁移、风险和恢复方法；无则写“不适用”。 -->
+<!-- Include any effects on interfaces, dependencies, configuration, or data, plus risks and recovery steps. Use "Not applicable" when appropriate. -->
 
-## 交付检查
+## Delivery Checklist
 
-- [ ] 达到验收条件，未混入无关修改；代码组织符合仓库约定。
-- [ ] 测试和文档与行为一致，没有把未执行的检查写成通过。
-- [ ] 已检查敏感信息、兼容性及适用的授权范围。
+- [ ] The change meets the acceptance criteria, stays in scope, and follows the repository's code organization rules.
+- [ ] Tests and docs match the behavior. Each reported pass comes from a check that ran.
+- [ ] Sensitive information, compatibility, and the applicable approval scope have been checked.

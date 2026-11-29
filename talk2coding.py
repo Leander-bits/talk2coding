@@ -1,4 +1,4 @@
-"""Windows PowerShell 中的按键录音、本地转写和 prompt 整理。"""
+"""Push-to-talk recording, local transcription, and prompt generation in Windows PowerShell."""
 
 import argparse
 import ctypes
@@ -73,7 +73,7 @@ SYSTEM_PROMPT = (
 
 
 class SessionError(Exception):
-    """可显示给用户的操作失败。"""
+    """An operation failure that can be shown to the user."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ class PreviewResult:
 
 
 class RecordingBuffer:
-    """音频回调写入，主线程读取有界的 PCM 快照。"""
+    """The audio callback writes PCM data. The main thread reads a bounded snapshot."""
 
     def __init__(self, sample_rate: int, channels: int):
         self.pcm = bytearray()
@@ -108,7 +108,7 @@ class RecordingBuffer:
 
 
 class LivePreview:
-    """在录音期间最多运行一个本地预览任务。"""
+    """Run at most one local preview task during recording."""
 
     def __init__(self, model, sample_rate: int, executor: ThreadPoolExecutor):
         self.model = model
@@ -141,7 +141,7 @@ class LivePreview:
                 if self.preview_rows:
                     print()
                     self.preview_rows = 0
-                print("实时预览暂停，松开后会转写整段。", flush=True)
+                print("Live preview paused. Release the recording key to transcribe the full segment.", flush=True)
                 return
             self.pending = None
             if result.consumed_bytes:
@@ -168,7 +168,7 @@ class LivePreview:
         text = " ".join(text.split())
         if not sys.stdout.isatty():
             if text:
-                print(f"实时转写：{text}", flush=True)
+                print(f"Live transcript: {text}", flush=True)
             return
 
         size = shutil.get_terminal_size()
@@ -178,7 +178,7 @@ class LivePreview:
             self.preview_rows = 0
             self.scrolled_prefix = ""
 
-        content = f"实时转写：{text}" if text else ""
+        content = f"Live transcript: {text}" if text else ""
         if not content.startswith(self.scrolled_prefix):
             self.scrolled_prefix = ""
         rows = wrap_preview(content[len(self.scrolled_prefix):], max(2, size.columns - 1))
@@ -193,14 +193,14 @@ class LivePreview:
 
 
 def read_deepseek_config(path: Path) -> DeepSeekConfig:
-    """仅识别三项配置，不执行或展开文件内容。"""
+    """Read the three supported settings as plain text, without evaluating or expanding values."""
     values = {}
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
     except FileNotFoundError:
         lines = []
     except (OSError, UnicodeError):
-        raise SessionError("无法读取 .env，请检查文件权限和 UTF-8 编码。") from None
+        raise SessionError("Cannot read .env. Check the file permissions and UTF-8 encoding.") from None
 
     for line in lines:
         name, separator, value = line.strip().removeprefix("export ").partition("=")
@@ -211,7 +211,7 @@ def read_deepseek_config(path: Path) -> DeepSeekConfig:
         if value.startswith(("'", '"')):
             match = re.fullmatch(r"""(['"])(.*?)\1\s*(?:#.*)?""", value)
             if not match:
-                raise SessionError(f".env 中的 {name} 引号未正确闭合。")
+                raise SessionError(f"The value of {name} in .env has an unclosed quote.")
             value = match.group(2)
         else:
             value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
@@ -223,32 +223,34 @@ def read_deepseek_config(path: Path) -> DeepSeekConfig:
 
     api_key = values.get("DEEPSEEK_API_KEY", "")
     if not api_key or not api_key.isascii() or any(char.isspace() or not char.isprintable() for char in api_key):
-        raise SessionError("请在 .env 或环境变量中设置有效的 DEEPSEEK_API_KEY。")
+        raise SessionError("Set a valid DEEPSEEK_API_KEY in .env or in your environment.")
     base_url = values.get("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL
     try:
         url = urlsplit(base_url)
         valid = bool(url.hostname) and url.scheme == "https" and url.username is None and url.password is None
         valid = valid and not (url.query or url.fragment or "\\" in base_url)
         valid = valid and not any(char.isspace() or not char.isprintable() for char in base_url)
-        url.port  # 触发无效端口校验。
+        url.port  # Trigger validation of invalid port values.
     except ValueError:
         valid = False
     if not valid:
-        raise SessionError("DEEPSEEK_BASE_URL 必须为有效的 HTTPS API 根地址。")
+        raise SessionError("DEEPSEEK_BASE_URL must be a valid HTTPS API base URL.")
     if url.path.rstrip("/").endswith("/chat/completions"):
-        raise SessionError("DEEPSEEK_BASE_URL 请填写 API 根地址，SDK 会追加 /chat/completions。")
+        raise SessionError("Set DEEPSEEK_BASE_URL to the API base URL. The SDK adds /chat/completions.")
     return DeepSeekConfig(api_key, base_url, values.get("MODEL_NAME") or DEFAULT_MODEL)
 
 
 def generate_prompt(transcript: str, config: DeepSeekConfig) -> str:
     if not transcript.strip():
-        raise SessionError("当前没有可提交的转写。")
+        raise SessionError("There is no transcript to submit.")
     if len(transcript) > MAX_TRANSCRIPT_CHARS:
-        raise SessionError("转写超过 12000 字符，请缩短后再提交。")
+        raise SessionError("The transcript exceeds 12,000 characters. Shorten it before submitting again.")
     try:
         from openai import APIConnectionError, APIStatusError, APITimeoutError, DefaultHttpxClient, OpenAI, OpenAIError
     except ImportError:
-        raise SessionError("OpenAI SDK 未安装，请在项目虚拟环境中安装 requirements.txt。") from None
+        raise SessionError(
+            "The OpenAI SDK is missing. Install requirements.txt in the project virtual environment."
+        ) from None
 
     request_options = {}
     if urlsplit(config.base_url).hostname == "api.deepseek.com":
@@ -272,41 +274,43 @@ def generate_prompt(transcript: str, config: DeepSeekConfig) -> str:
                 **request_options,
             )
     except APITimeoutError:
-        raise SessionError("DeepSeek 请求超时，可按 R 手动重试。") from None
+        raise SessionError("The DeepSeek request timed out. Press R to retry.") from None
     except APIConnectionError:
-        raise SessionError("连接 DeepSeek 失败，请检查网络及 DEEPSEEK_BASE_URL。") from None
+        raise SessionError("Could not connect to DeepSeek. Check your connection and DEEPSEEK_BASE_URL.") from None
     except APIStatusError as exc:
         hint = {
-            401: "请检查 DEEPSEEK_API_KEY",
-            402: "请检查账户余额",
-            403: "请检查 API 密钥权限",
-            404: "请检查 DEEPSEEK_BASE_URL 和 MODEL_NAME",
-            429: "请求受限，请稍后重试",
-        }.get(exc.status_code, "请检查 API 地址、模型和服务状态")
-        raise SessionError(f"DeepSeek 请求失败（HTTP {exc.status_code}），{hint}。") from None
+            401: "Check DEEPSEEK_API_KEY.",
+            402: "Check your account balance.",
+            403: "Check the API key permissions.",
+            404: "Check DEEPSEEK_BASE_URL and MODEL_NAME.",
+            429: "The rate limit was reached. Try again later.",
+        }.get(exc.status_code, "Check the API URL, model, and service status.")
+        raise SessionError(f"DeepSeek request failed (HTTP {exc.status_code}). {hint}") from None
     except (OpenAIError, ValueError):
-        raise SessionError("DeepSeek 请求配置或响应无效，请检查 .env 和服务状态。") from None
+        raise SessionError(
+            "The DeepSeek request settings or response are invalid. Check .env and the service status."
+        ) from None
 
     choices = getattr(response, "choices", None)
     if not choices:
-        raise SessionError("DeepSeek 未返回提示词。")
+        raise SessionError("DeepSeek did not return a prompt.")
     choice = choices[0]
     if getattr(choice, "finish_reason", None) != "stop":
-        raise SessionError("DeepSeek 生成未正常结束，当前转写已保留。")
+        raise SessionError("DeepSeek did not finish generating the prompt. Your transcript has been kept.")
     content = getattr(getattr(choice, "message", None), "content", None)
     if not isinstance(content, str) or not content.strip():
-        raise SessionError("DeepSeek 返回的提示词为空。")
+        raise SessionError("DeepSeek returned an empty prompt.")
     prompt = terminal_text(content).strip()
     if not prompt:
-        raise SessionError("DeepSeek 返回的提示词为空。")
+        raise SessionError("DeepSeek returned an empty prompt.")
     headings = tuple(line.rstrip() for line in re.findall(r"^#{1,6}[ \t]+[^\n]+$", prompt, flags=re.MULTILINE))
     if headings != PROMPT_HEADINGS or prompt.splitlines()[0].rstrip() != PROMPT_HEADINGS[0]:
-        raise SessionError("DeepSeek 返回的 Markdown 标题不符合要求，可按 R 重新生成。")
+        raise SessionError("The DeepSeek response has unexpected Markdown headings. Press R to regenerate.")
     return prompt
 
 
 def terminal_text(text: str) -> str:
-    """终端内容按文本显示，忽略控制序列的控制字符。"""
+    """Remove control characters except tabs and line breaks before display."""
     return "".join(char for char in text if char in "\n\t" or (ord(char) >= 32 and not 127 <= ord(char) <= 159))
 
 
@@ -328,7 +332,7 @@ def load_windows_icu():
         library.utrans_close.argtypes = (ctypes.c_void_p,)
         library.utrans_close.restype = None
     except (OSError, AttributeError):
-        raise SessionError("无法载入 Windows 的简体中文转换组件。") from None
+        raise SessionError("Could not load the Windows component for Simplified Chinese conversion.") from None
     return library
 
 
@@ -337,7 +341,7 @@ def simplify_chinese(text: str) -> str:
     error = ctypes.c_int32()
     handle = library.utrans_openU("[:Han:] Traditional-Simplified", -1, 0, None, 0, None, ctypes.byref(error))
     if not handle:
-        raise SessionError("无法初始化简体中文转换组件。")
+        raise SessionError("Could not initialize Simplified Chinese conversion.")
 
     try:
         input_length = len(text.encode("utf-16-le")) // 2
@@ -357,7 +361,7 @@ def simplify_chinese(text: str) -> str:
             capacity = length.value + 1
     finally:
         library.utrans_close(handle)
-    raise SessionError("简体中文转换失败。")
+    raise SessionError("Simplified Chinese conversion failed.")
 
 
 def normalize_transcript_language(text: str) -> str:
@@ -391,7 +395,7 @@ def prepare_model(local_dir: Path | None = None):
         from huggingface_hub import snapshot_download
         from huggingface_hub.errors import LocalEntryNotFoundError
     except ImportError:
-        raise SessionError("无法载入 Whisper，请在项目虚拟环境中安装 requirements.txt。") from None
+        raise SessionError("Could not load Whisper. Install requirements.txt in the project virtual environment.") from None
 
     options = dict(
         cache_dir=str(MODEL_CACHE / "hub"), revision=MODEL_REVISION, token=False, allow_patterns=list(MODEL_FILES),
@@ -404,18 +408,18 @@ def prepare_model(local_dir: Path | None = None):
             except LocalEntryNotFoundError:
                 pass
         if local_dir is not None and not all((local_dir / name).is_file() for name in MODEL_FILES):
-            raise SessionError("--model-dir 需要包含 CTranslate2 模型的权重、配置和词表文件。")
+            raise SessionError("--model-dir must contain the CTranslate2 model weights, configuration, and vocabulary files.")
         if model_path is None or not all((model_path / name).is_file() for name in MODEL_FILES):
-            print("首次使用，正在下载 Whisper large-v3-turbo（约 1.62 GB）…", flush=True)
+            print("Downloading Whisper large-v3-turbo for first use (about 1.62 GB)...", flush=True)
             model_path = Path(snapshot_download(MODEL_REPO, **options))
-        print("正在加载本地 Whisper 模型（CPU int8）…", flush=True)
+        print("Loading the local Whisper model (CPU int8)...", flush=True)
         return WhisperModel(str(model_path), device="cpu", compute_type="int8", local_files_only=True)
     except SessionError:
         raise
     except Exception as exc:
         raise SessionError(
-            f"Whisper 准备失败（{type(exc).__name__}）。请重试 --prepare-model，"
-            "或用 --model-dir 指定已有的 CTranslate2 模型目录。"
+            f"Could not prepare Whisper ({type(exc).__name__}). Rerun --prepare-model "
+            "or use --model-dir to select an existing CTranslate2 model folder."
         ) from None
 
 
@@ -428,7 +432,8 @@ def find_input_device(device_id: int | None) -> dict:
         sounddevice.check_input_settings(device=device["index"], channels=1, dtype="int16", samplerate=rate)
     except Exception as exc:
         raise SessionError(
-            f"麦克风不可用（{type(exc).__name__}）。请检查 Windows 麦克风权限，或用 --list-devices 与 --device 选择设备。"
+            f"Microphone unavailable ({type(exc).__name__}). Check Windows microphone permissions "
+            "or use --list-devices and --device to choose an input device."
         ) from None
     return device
 
@@ -444,7 +449,7 @@ def read_console_key() -> str | None:
         return None
     key = msvcrt.getwch()
     if key in ("\x00", "\xe0"):
-        msvcrt.getwch()  # 消费功能键的第二个字符。
+        msvcrt.getwch()  # Consume the second character of the function key.
         return ""
     return key.lower()
 
@@ -495,13 +500,13 @@ def record_segment(device: dict, hotkey: int, preview: LivePreview | None = None
                 return None
             stream.start()
             deadline = time.monotonic() + MAX_RECORD_SECONDS
-            print("录音中，说完松开录音键。Esc 取消本段。", flush=True)
+            print("Recording. Release the recording key when done. Press Esc to cancel this segment.", flush=True)
             while key_is_down(hotkey) and not buffer.overflow and not buffer.full:
                 if read_console_key() == "\x1b":
                     cancelled = True
                     break
                 if not stream.active:
-                    raise SessionError("麦克风采集意外停止，请检查设备后重试。")
+                    raise SessionError("Microphone capture stopped unexpectedly. Check the device and try again.")
                 if time.monotonic() >= deadline:
                     hit_deadline = True
                     break
@@ -511,17 +516,19 @@ def record_segment(device: dict, hotkey: int, preview: LivePreview | None = None
         finally:
             stream.close()
     except (OSError, sounddevice.PortAudioError) as exc:
-        raise SessionError(f"麦克风采集失败（{type(exc).__name__}），请检查设备和权限。") from None
+        raise SessionError(
+            f"Microphone capture failed ({type(exc).__name__}). Check the device and permissions."
+        ) from None
     finally:
         if preview is not None:
             preview.finish()
 
     if buffer.overflow:
-        raise SessionError("录音发生丢帧，请重新录制本段。")
+        raise SessionError("The recording dropped audio frames. Record this segment again.")
     if cancelled or len(buffer.pcm) < rate // 4:
         return None
     if buffer.full or hit_deadline:
-        print("已达到单段时限，可稍后分段补充。", flush=True)
+        print("This segment reached the recording time limit. Record another segment to continue.", flush=True)
     return pcm_to_wav(buffer.pcm, rate)
 
 
@@ -546,7 +553,7 @@ def transcribe_segment(model, audio: io.BytesIO) -> str:
     except SessionError:
         raise
     except Exception as exc:
-        raise SessionError(f"本段识别失败（{type(exc).__name__}），请重新录制。") from None
+        raise SessionError(f"Transcription failed ({type(exc).__name__}). Record this segment again.") from None
 
 
 def needs_phrase_continuation(text: str) -> bool:
@@ -744,7 +751,7 @@ def transcribe_preview(model, pcm: bytes, rate: int) -> PreviewResult:
                 partial = decode_preview_audio(model, audio[start:end])
         return PreviewResult(settled, partial, consumed)
     except Exception as exc:
-        raise SessionError(f"实时转写失败（{type(exc).__name__}）。") from None
+        raise SessionError(f"Live transcription failed ({type(exc).__name__}).") from None
 
 
 def capture_text(model, device: dict, hotkey: int) -> str:
@@ -752,7 +759,7 @@ def capture_text(model, device: dict, hotkey: int) -> str:
         preview = LivePreview(model, int(device["default_samplerate"]), executor)
         audio = record_segment(device, hotkey, preview)
         if audio is not None:
-            print("正在完成本段转写…", flush=True)
+            print("Finishing the transcript for this segment...", flush=True)
     if audio is None:
         return ""
     with audio:
@@ -766,8 +773,12 @@ def run_session(model, device: dict, key_name: str) -> None:
     draft_is_last_submission = False
     can_record = can_submit = can_regenerate = False
     discard_console_input()
-    print(f"已就绪：按住 {key_name} 说话并查看实时转写，松开确认本段，可再次按住补充。", flush=True)
-    print("Enter 生成 | E 修正上一段 | R 重新生成 | C 清空 | Q 退出", flush=True)
+    print(
+        f"Ready. Hold {key_name} to speak and see a live transcript. Release it to finish this segment. "
+        f"Hold {key_name} again to add another segment.",
+        flush=True,
+    )
+    print("Enter Generate | E Edit last segment | R Regenerate | C Clear | Q Quit", flush=True)
     while True:
         pressed = key_is_down(hotkey)
         if pressed and can_record:
@@ -776,9 +787,9 @@ def run_session(model, device: dict, key_name: str) -> None:
                 if text:
                     segments.append(text)
                     draft_is_last_submission = False
-                    print(f"[第 {len(segments)} 段] {text}", flush=True)
+                    print(f"[Segment {len(segments)}] {text}", flush=True)
                 else:
-                    print("本段没有可用转写，可以重新录制。", flush=True)
+                    print("No transcript for this segment. Try recording it again.", flush=True)
             except SessionError as exc:
                 print(exc, file=sys.stderr, flush=True)
             discard_console_input()
@@ -801,14 +812,14 @@ def run_session(model, device: dict, key_name: str) -> None:
                 draft = "\n".join(segments)
                 if submit:
                     if not draft:
-                        raise SessionError("请先录制一段需求。")
+                        raise SessionError("Record a segment before generating a prompt.")
                     last_submission = draft
                     draft_is_last_submission = True
                 elif not last_submission:
-                    raise SessionError("请先按 Enter 提交一次转写。")
-                print("正在调用 DeepSeek 整理…", flush=True)
+                    raise SessionError("Press Enter to submit a transcript first.")
+                print("Generating a prompt with DeepSeek...", flush=True)
                 prompt = generate_prompt(last_submission, read_deepseek_config(PROJECT_DIR / ".env"))
-                print(f"\n--- PROMPT 开始 ---\n{prompt}\n--- PROMPT 结束 ---\n", flush=True)
+                print(f"\n--- PROMPT START ---\n{prompt}\n--- PROMPT END ---\n", flush=True)
                 if draft_is_last_submission:
                     segments.clear()
                     draft_is_last_submission = False
@@ -818,34 +829,35 @@ def run_session(model, device: dict, key_name: str) -> None:
             can_record = can_submit = can_regenerate = False
         elif command == "e":
             if segments:
-                text = terminal_text(input("输入替换上一段的完整文字（留空保留）：")).strip()
+                text = terminal_text(input("Replace the entire last segment (leave blank to keep it): ")).strip()
                 if text:
                     segments[-1] = text
                     draft_is_last_submission = False
-                    print(f"[第 {len(segments)} 段] {text}", flush=True)
+                    print(f"[Segment {len(segments)}] {text}", flush=True)
                 discard_console_input()
                 can_record = can_submit = can_regenerate = False
             else:
-                print("当前没有待修正的转写。", flush=True)
+                print("There is no transcript to edit.", flush=True)
         elif command == "c":
             segments.clear()
             last_submission = ""
             draft_is_last_submission = False
-            print("已清空本次转写。", flush=True)
+            print("Transcript cleared.", flush=True)
         time.sleep(POLL_SECONDS)
 
 
 def check_environment(list_devices: bool) -> int:
-    """载入运行库并查询输入设备，无需打开输入流。"""
+    """Load the runtime libraries and list input devices without opening an input stream."""
     try:
         import sounddevice
         from faster_whisper import WhisperModel
         if not list_devices:
             import openai
     except Exception as exc:
-        # sounddevice 初始化 PortAudio 失败时，异常可以发生在模块导入期间。
+        # PortAudio initialization can fail while importing sounddevice.
         print(
-            f"运行依赖加载失败（{type(exc).__name__}）。请检查项目虚拟环境、依赖安装和 Windows 音频服务。",
+            f"Could not load runtime dependencies ({type(exc).__name__}). "
+            "Check the project virtual environment, installed dependencies, and Windows audio service.",
             file=sys.stderr,
         )
         return 1
@@ -853,7 +865,7 @@ def check_environment(list_devices: bool) -> int:
     try:
         devices = sounddevice.query_devices()
     except sounddevice.PortAudioError as exc:
-        print(f"无法查询音频设备：{exc}", file=sys.stderr)
+        print(f"Could not query audio devices: {exc}", file=sys.stderr)
         return 1
 
     inputs = [
@@ -863,12 +875,12 @@ def check_environment(list_devices: bool) -> int:
     ]
     if list_devices:
         for index, device in inputs:
-            print(f"{index}: {terminal_text(device['name'])}（{device['max_input_channels']} 输入声道）")
+            print(f"{index}: {terminal_text(device['name'])} (input channels: {device['max_input_channels']})")
     else:
-        print(f"可载入 {WhisperModel.__name__}、sounddevice 和 OpenAI SDK {openai.__version__}。")
-    print(f"发现 {len(inputs)} 个音频输入设备。")
+        print(f"Loaded {WhisperModel.__name__}, sounddevice, and OpenAI SDK {openai.__version__}.")
+    print(f"Audio input devices found: {len(inputs)}.")
     if not inputs:
-        print("连接麦克风后可重新运行 --list-devices。")
+        print("Connect a microphone and rerun --list-devices.")
     return 0
 
 
@@ -877,20 +889,22 @@ def main() -> int:
         if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
-    parser = argparse.ArgumentParser(description="按住键录音并实时显示转写，Enter 生成 prompt。")
+    parser = argparse.ArgumentParser(
+        description="Hold a key to record and see a live transcript. Press Enter to generate a prompt."
+    )
     diagnostic = parser.add_mutually_exclusive_group()
-    diagnostic.add_argument("--list-devices", action="store_true", help="列出音频输入设备及其编号")
-    diagnostic.add_argument("--check", action="store_true", help="检查本地录音和转写运行依赖")
-    diagnostic.add_argument("--prepare-model", action="store_true", help="下载或载入本地 Whisper 模型")
-    parser.add_argument("--device", type=int, help="从 --list-devices 选择麦克风编号")
+    diagnostic.add_argument("--list-devices", action="store_true", help="list audio input devices and their numbers")
+    diagnostic.add_argument("--check", action="store_true", help="check local recording and transcription dependencies")
+    diagnostic.add_argument("--prepare-model", action="store_true", help="download or load the local Whisper model")
+    parser.add_argument("--device", type=int, help="microphone number from --list-devices")
     parser.add_argument(
         "--key", choices=tuple(f"F{n}" for n in range(1, 13)), type=str.upper, default="F7",
-        help="按住录音的功能键，默认 F7",
+        help="function key to hold while recording (default: F7)",
     )
-    parser.add_argument("--model-dir", type=Path, help="已有的本地 CTranslate2 模型目录")
+    parser.add_argument("--model-dir", type=Path, help="path to an existing local CTranslate2 model folder")
     args = parser.parse_args()
     if sys.platform != "win32":
-        print("talk2coding 的目标平台是 Windows。", file=sys.stderr)
+        print("talk2coding runs on Windows.", file=sys.stderr)
         return 1
 
     if args.check or args.list_devices:
@@ -898,19 +912,19 @@ def main() -> int:
     try:
         if args.prepare_model:
             prepare_model(args.model_dir)
-            print("本地 Whisper 模型已就绪。")
+            print("The local Whisper model is ready.")
             return 0
         if not sys.stdin.isatty():
-            raise SessionError("请在 VS Code 的 PowerShell 集成终端直接运行，保留键盘输入。")
+            raise SessionError("Run talk2coding directly in VS Code's PowerShell terminal with keyboard input available.")
         device = find_input_device(args.device)
         model = prepare_model(args.model_dir)
-        print(f"麦克风：{terminal_text(device['name'])}", flush=True)
+        print(f"Microphone: {terminal_text(device['name'])}", flush=True)
         run_session(model, device, args.key)
     except SessionError as exc:
         print(exc, file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
-        print("\n已退出。")
+        print("\nExited.")
     return 0
 
 
